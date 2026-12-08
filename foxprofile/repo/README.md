@@ -172,6 +172,8 @@ Besides Camoufox (Firefox), a profile can run on the **Chrome** engine: a Chromi
 
 Pick the OS of the machine running FoxProfile: a persona of another OS leaks the machine's fonts, and a Linux persona on Windows/macOS is refused because WebGL reveals the real GPU. Supported: Windows x64, macOS Apple Silicon, Linux x64 (untested). Details and test results (in Vietnamese): [chrome_engine/README.md](chrome_engine/README.md).
 
+**Extensions from the Chrome Web Store.** fingerprint-chromium is ungoogled-chromium underneath, so the Web Store shows "Switch to Chrome" and its "Add to Chrome" button stays grey. On an extension's page FoxProfile adds its own **Add to FoxProfile** button (bottom right): it downloads the extension from Google's update server through the profile's proxy, checks the signature matches the extension id, unpacks it into `camoufox_data/<profile>/FoxExtensions/<id>` keeping the Web Store id, and loads it. It stays installed on later launches. These copies do not update themselves: click the button again to install the current version.
+
 ## Cookies and fingerprints
 
 ![Cookies & fingerprint](docs/images/en/cookies.png)

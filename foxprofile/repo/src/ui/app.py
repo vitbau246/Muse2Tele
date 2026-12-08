@@ -158,7 +158,7 @@ class App:
             if muse_team.current().bot_installed
             else None,
             on_post_map=(
-                lambda _: open_post_map_dialog(self.page, self.pm.list_profiles(), self._log)
+                lambda _: open_post_map_dialog(self.page, self.pm, self._log)
             )
             if post_map.current().installed
             else None,

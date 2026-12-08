@@ -172,6 +172,8 @@ Ngoài Camoufox (Firefox), profile có thể chạy trên engine **Chrome**: m�
 
 Nên chọn đúng hệ điều hành của máy đang chạy FoxProfile: persona khác hệ điều hành sẽ lộ font của máy, và persona Linux trên Windows/macOS bị từ chối vì WebGL lộ GPU thật. Hỗ trợ Windows x64, macOS Apple Silicon và Linux x64 (chưa kiểm chứng). Chi tiết và kết quả kiểm thử: [chrome_engine/README.md](chrome_engine/README.md).
 
+**Extension từ Chrome Web Store.** fingerprint-chromium dựa trên ungoogled-chromium nên Web Store báo "Switch to Chrome" và nút "Add to Chrome" bị mờ. Trên trang của một extension, FoxProfile thêm nút **Cài vào FoxProfile** (góc dưới bên phải): tải extension từ máy chủ cập nhật của Google qua proxy của profile, kiểm chữ ký đúng id của extension, giải nén vào `camoufox_data/<profile>/FoxExtensions/<id>` giữ nguyên id của Web Store rồi nạp vào trình duyệt. Extension còn nguyên ở các lần mở sau. Bản cài kiểu này không tự cập nhật: bấm nút lần nữa để cài bản mới nhất.
+
 ## Cookie và fingerprint
 
 ![Cookie & fingerprint](docs/images/cookies.png)

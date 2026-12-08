@@ -34,6 +34,10 @@ class IProfileManager(Protocol):
         fanpage: bool | None = None,
         tiktok: bool | None = None,
         youtube: bool | None = None,
+        video_delivery: str | None = None,
+        post_proxy: bool | None = None,
+        proxy_bypass: str | None = None,
+        post_direct: list[str] | None = None,
     ) -> bool: ...
 
     def delete_profile(self, name: str) -> bool: ...

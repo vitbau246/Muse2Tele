@@ -16,7 +16,9 @@ from camoufox.virtdisplay import VirtualDisplay
 from src.core.config import DATA_DIR, HEADLESS, RESTORE_TABS, WINDOW_SIZE
 from src.services.browser import control, downloads, media_cache, session
 from src.services.browser import display as xvfb
+from src.services.browser.driver_watch import driver_lost
 from src.services.browser.fingerprint import load_or_create
+from src.services.browser.post_bypass import bypass_from_env
 from src.services.proxy.geo_check import requests_proxy_url
 from src.utils.proxy_parser import parse_proxy
 
@@ -83,6 +85,20 @@ async def restore_tabs(context: object, urls: list[str]) -> int:
     await asyncio.gather(*(go(p, u) for p, u in zip(pages, urls, strict=True)))
     await pages[0].bring_to_front()
     return len(urls)
+
+
+def save_after_close(context: object, profile_dir: str) -> None:
+    """Save the tabs as soon as one closes, while others remain.
+
+    On Windows the launcher stops a browser with TerminateProcess (no signal
+    reaches the runner), so the last periodic snapshot is what survives. A
+    script that closes its work tab and stops the profile within the snapshot
+    interval left that tab in tabs.json, and it came back on every launch,
+    one more window each time.
+    """
+    urls = session.restorable(_open_urls(context))
+    if urls:
+        session.save(profile_dir, urls)
 
 
 async def snapshot_tabs(context: object, profile_dir: str, stop: asyncio.Event) -> None:
@@ -173,6 +189,11 @@ async def run_browser(
 
     proxy_config = parse_proxy(proxy_str)
     if proxy_config:
+        bypass = bypass_from_env()
+        # Muse2Tele: trang dang bai (Facebook / TikTok / YouTube) di thang bang IP may tinh
+        if bypass:
+            proxy_config["bypass"] = bypass
+            _safe_print("Posting sites (Facebook, TikTok, YouTube) use this computer's IP")
         launch_config["proxy"] = proxy_config
 
     freed = await asyncio.to_thread(media_cache.prune, profile_dir)
@@ -211,6 +232,8 @@ async def run_browser(
                 # The session ends when the last tab closes, not the first one.
                 if not [p for p in context.pages if not p.is_closed()]:
                     close_event.set()
+                elif RESTORE_TABS:
+                    save_after_close(context, profile_dir)
 
             def watch(page: object) -> None:
                 page.on("close", on_page_close)
@@ -233,13 +256,18 @@ async def run_browser(
             )
             close_task = asyncio.create_task(close_event.wait())
             shutdown_task = asyncio.create_task(_shutdown.wait())
+            driver_task = asyncio.create_task(driver_lost(context))
 
             done, pending = await asyncio.wait(
-                [close_task, shutdown_task],
+                [close_task, shutdown_task, driver_task],
                 return_when=asyncio.FIRST_COMPLETED,
             )
 
-            if close_task in done:
+            if driver_task in done:
+                # The browser can no longer be controlled: report it closed so the launcher frees the profile.
+                _safe_print(f"Playwright driver stopped: {driver_task.result()[:300]}")
+                _safe_print("BROWSER_CLOSED")
+            elif close_task in done:
                 _safe_print("BROWSER_CLOSED")
             elif RESTORE_TABS:
                 # Graceful shutdown (signal): the tabs are still open, save them.

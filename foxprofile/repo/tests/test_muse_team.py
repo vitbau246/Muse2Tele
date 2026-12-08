@@ -307,3 +307,47 @@ def test_team_routes(bot_dir):
     assert out.team_profiles == ["muse_a", "muse_b"] and out.skill == "general"
     default = get_muse_team(pm)
     assert default.group_profiles == ["chief1"] and default.assigned == {"muse_a": made.id, "muse_b": made.id}
+
+
+def make_zip(text="# Skill\nDo the work."):
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("my-skill/SKILL.md", text)
+    return buf.getvalue()
+
+
+def test_store_skill_zip_keeps_one_file_per_content(bot_dir):
+    first = muse_team.store_skill_zip(make_zip(), "team skill.zip")
+    again = muse_team.store_skill_zip(make_zip(), "other name.zip")
+    assert first["sha"] == again["sha"] and first["name"] == "team skill.zip"
+    assert (bot_dir / muse_team.SKILL_ZIPS / f"{first['sha']}.zip").is_file()
+    assert muse_team.skill_zip_info({"sha": first["sha"], "name": "x.zip"})["size"] == first["size"]
+    with pytest.raises(muse_team.MuseTeamError):
+        muse_team.store_skill_zip(b"not a zip", "x.zip")
+
+
+def test_pm_mode_without_zip_keeps_data_unless_asked(bot_dir):
+    cfg = muse_team.save("pm", "pm1", "auto", {}, [])
+    assert cfg.mode == "pm" and cfg.chief == "pm1" and not cfg.skill_zip and not cfg.reset_id
+    # wipe only the Muses picked (e.g. new members), never the PM unless named
+    picked = muse_team.save("pm", "pm1", "auto", {}, [], reset_data=True, reset_targets=["m3", "m4"])
+    assert picked.reset_id and picked.reset_targets == ["m3", "m4"]
+
+
+def test_pm_mode_with_a_skill_zip_wipes_the_team_on_setup(bot_dir):
+    info = muse_team.store_skill_zip(make_zip(), "skill.zip")
+    cfg = muse_team.save("pm", "pm1", "auto", {}, [], skill_zip=info)
+    assert cfg.mode == "pm" and cfg.chief == "pm1" and cfg.skill_zip["sha"] == info["sha"]
+    assert cfg.reset_id and cfg.reset_targets == [] and not cfg.reset_full  # PM + whole team
+    bot_ran(bot_dir, cfg.reset_id)
+    # same .zip: a plain save does not wipe again
+    again = muse_team.save("pm", "pm1", "manual", {}, [])
+    assert again.reset_id == cfg.reset_id and again.skill_zip["sha"] == info["sha"]
+    # another .zip: wipe and reinstall the whole team
+    other = muse_team.store_skill_zip(make_zip("# Skill v2"), "skill2.zip")
+    third = muse_team.save("pm", "pm1", "manual", {}, [], skill_zip=other)
+    assert third.reset_id != cfg.reset_id and third.skill_zip["name"] == "skill2.zip"
+    assert muse_team.current().teams[0]["mode"] == "pm"

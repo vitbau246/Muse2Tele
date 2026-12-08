@@ -7,6 +7,7 @@ from collections.abc import Callable
 from ...core.logging import get_logger
 from ...models.profile import Profile
 from . import display
+from .post_bypass import ENV_VAR, post_bypass
 
 logger = get_logger("browser.process")
 
@@ -38,6 +39,8 @@ def spawn_browser(profile: Profile) -> subprocess.Popen:
     env["PYTHONPATH"] = _PROJECT_ROOT + (
         os.pathsep + existing_pythonpath if existing_pythonpath else ""
     )
+    # Muse2Tele: trang dang bai di thang bang IP may (tru khi profile bat "Dang bai qua proxy").
+    env[ENV_VAR] = post_bypass(profile)
     return subprocess.Popen(
         runner_command(profile),
         stdout=subprocess.PIPE,

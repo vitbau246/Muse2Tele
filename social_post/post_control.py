@@ -17,11 +17,14 @@ from datetime import datetime
 from pathlib import Path
 
 import post_kit
+import post_routes
+import queue_dirs
 
 BASE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = BASE_DIR.parent
 DATA_DIR = BASE_DIR / "data"
-QUEUE_DIR = Path(os.environ.get("SOCIAL_QUEUE_DIR") or ROOT_DIR / "Videos" / "downloads" / "social_queue").resolve()
+# o chinh / o du phong (queue_dirs.py): doc 1 lan luc khoi dong, doi o thi bot khoi dong lai app (2026-11-23)
+QUEUE_DIR = queue_dirs.active()
 STATE_FILE = DATA_DIR / "auto_post_state.json"
 STATUS_FILE = DATA_DIR / "auto_post_status.json"
 EVENTS_FILE = DATA_DIR / "auto_post_events.jsonl"
@@ -33,6 +36,17 @@ VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".m4v"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 TARGET_LABEL = {"tiktok": "TikTok", "fanpage": "Fanpage", "youtube": "YouTube"}
 TARGET_ORDER = ("tiktok", "fanpage", "youtube")
+
+
+def target_label(target: str, holder: str = "") -> str:
+    """Nhan 1 dich: 'tiktok' -> TikTok, 'youtube:Kenh' -> 'YouTube @Kenh (Muse3)' (kenh profile khac giu)."""
+    return post_routes.target_label(target or "", holder)
+
+
+def _ordered(entry: dict) -> list[str]:
+    """Id dich theo thu tu TikTok, Fanpage, YouTube (dich lien profile sau dich cua chinh profile)."""
+    rank = {p: i for i, p in enumerate(TARGET_ORDER)}
+    return sorted(entry, key=lambda t: (rank.get(post_routes.platform_of(t), 9), t != post_routes.platform_of(t), t))
 
 
 def _read(path: Path, default):
@@ -71,7 +85,8 @@ def autopost_status() -> dict:
     """{"running": bool, "current": "<profile>/<file> -> <dich>" | "", "at": lan quet cuoi}."""
     st = _read(STATUS_FILE, {}) or {}
     running = bool(_autopost_pids())
-    return {"running": running, "current": (st.get("current") or "") if running else "", "at": st.get("at") or ""}
+    return {"running": running, "current": (st.get("current") or "") if running else "", "at": st.get("at") or "",
+            "net_pause_until": (st.get("net_pause_until") or "") if running else ""}
 
 
 def start_autopost() -> bool:
@@ -79,7 +94,9 @@ def start_autopost() -> bool:
     if _autopost_pids():
         return False
     flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
-    subprocess.Popen(["cmd.exe", "/k", "title Muse2tele_AutoPost & \"" + str(START_BAT) + "\""],
+    # Chuoi lenh nguyen van (khong dung list): list2cmdline doi " thanh \" ma cmd khong hieu -> khong tim thay .bat,
+    # cua so mo ra nhung AutoPost khong chay. cmd /k bo cap ngoac kep ngoai cung, con: title ... & "<duong dan .bat>"
+    subprocess.Popen(f'cmd.exe /k "title Muse2tele_AutoPost & "{START_BAT}""',
                      cwd=str(ROOT_DIR), creationflags=flags, close_fds=True)
     return True
 
@@ -143,7 +160,7 @@ def read_events(offset: int | None) -> tuple[list[dict], int]:
 
 def event_text(ev: dict) -> str:
     """Tin HTML cho 1 su kien ('' = khong bao)."""
-    name, target = html.escape(ev.get("file") or ""), TARGET_LABEL.get(ev.get("target"), ev.get("target") or "")
+    name, target = html.escape(ev.get("file") or ""), html.escape(target_label(ev.get("target"), ev.get("holder", "")))
     who = html.escape(ev.get("profile") or "")
     detail = html.escape(ev.get("detail") or "")
     res = ev.get("result")
@@ -155,7 +172,9 @@ def event_text(ev: dict) -> str:
         return (f"❌ {name} → {target} ({who}): {detail or 'lỗi'}, đã bỏ.\n"
                 f"Đăng lại: <code>/dang {who} thulai</code>")
     if res == "wrong_account":
-        return f"❌ {name} → {target} ({who}): tài khoản đang đăng nhập không khớp Bảng đăng bài, không đăng."
+        where = html.escape(ev.get("holder") or ev.get("profile") or "")
+        return (f"❌ {name} → {target} ({who}): tài khoản đang đăng nhập ở {where} không khớp Bảng đăng bài, "
+                f"không đăng.")
     return ""
 
 
@@ -206,7 +225,7 @@ def recent_events(profile: str, limit: int = 6) -> list[dict]:
 
 
 def _target_line(target: str, info: dict) -> str:
-    label = TARGET_LABEL.get(target, target)
+    label = html.escape(target_label(target))
     st = info.get("status")
     if st == "done":
         return f"{label} ✅"
@@ -222,15 +241,21 @@ def item_line(item: Path, entry: dict | None) -> str:
     name = html.escape(item.name)
     kit_note = ""
     if item.suffix.lower() in VIDEO_EXT:
-        kit = post_kit.load_kit(item)
+        kit = post_kit.load_kit(item, partial=True)
         if kit:
-            kit_note = f"🧩 {html.escape(kit.get('title') or '')[:70]} ({len(post_kit.covers(item))} cover)"
+            lack = post_kit.missing(item, list(dict.fromkeys(post_routes.platform_of(t) for t in entry or ())))
+            kit_note = (f"🧩 {html.escape(kit.get('title') or '(chưa có tiêu đề)')[:70]} "
+                        f"({len(post_kit.covers(item))} cover)")
+            if lack:
+                kit_note += f" · ⚠️ thiếu {html.escape(post_kit.missing_label(lack))}, chờ Muse bổ sung"
+            elif post_kit.review_path(item).exists():
+                kit_note += " · 🔐 chờ chủ duyệt (thẻ duyệt trong topic)"
         elif post_kit.request_path(item).exists():
             kit_note = "🧩 chờ Muse làm bộ đăng bài"
         else:
             kit_note = "🧩 chưa có bộ đăng bài"
     if entry:
-        parts = " · ".join(_target_line(t, entry[t]) for t in TARGET_ORDER if t in entry)
+        parts = " · ".join(_target_line(t, entry[t]) for t in _ordered(entry))
     else:
         parts = "chờ tới lượt"
     return f"• <b>{name}</b> — {parts}" + (f"\n   {kit_note}" if kit_note else "")
@@ -250,7 +275,9 @@ def profile_report(profile: str, channel_label: str = "", max_items: int = 15) -
     elif ap["current"].startswith(profile + "/"):
         cur = ap["current"].split("/", 1)[1]
         file, _, target = cur.partition(" -> ")
-        lines.append(f"AutoPost: 🟢 đang đăng {html.escape(file)} → {TARGET_LABEL.get(target, target)}")
+        lines.append(f"AutoPost: 🟢 đang đăng {html.escape(file)} → {html.escape(target_label(target))}")
+    elif ap["net_pause_until"] and not ap["current"]:
+        lines.append(f"AutoPost: 🟡 mạng nghẽn, tạm nghỉ đăng tất cả kênh tới {html.escape(ap['net_pause_until'][11:16])}")
     else:
         lines.append("AutoPost: 🟢 đang chạy" + (f" (đang làm {html.escape(ap['current'])})" if ap["current"] else ""))
     items = queue_files(profile)
@@ -274,7 +301,7 @@ def profile_report(profile: str, channel_label: str = "", max_items: int = 15) -
         for ev in recent:
             url = f" {html.escape(ev['detail'])}" if ev.get("detail") else ""
             lines.append(f"• {html.escape(ev['at'][5:16].replace('T', ' '))} {html.escape(ev['file'])} → "
-                         f"{TARGET_LABEL.get(ev['target'], ev['target'])}{url}")
+                         f"{html.escape(target_label(ev['target'], ev.get('holder', '')))}{url}")
     return "\n".join(lines)
 
 

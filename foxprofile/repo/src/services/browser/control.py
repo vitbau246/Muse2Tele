@@ -73,11 +73,25 @@ def _check_url(url: str) -> str:
     return url
 
 
+def _upload_root(folder: str) -> Path:
+    """An allowed upload folder, resolved. A folder on a drive that is gone (an unplugged USB
+    disk) makes resolve() raise on Windows; fall back to the absolute path so the other
+    folders keep working instead of every upload failing."""
+    try:
+        return Path(folder).resolve()
+    except OSError:
+        return Path(os.path.abspath(folder))
+
+
 def _check_upload_files(files: list[str]) -> list[str]:
     """Absolute paths of `files`, each a regular file inside an allowed upload folder."""
-    roots = [Path(d).resolve() for d in os.environ.get(UPLOAD_DIRS_ENV, "").split(os.pathsep) if d.strip()]
+    roots = [
+        _upload_root(d) for d in os.environ.get(UPLOAD_DIRS_ENV, "").split(os.pathsep) if d.strip()
+    ]
     if not roots:
-        raise ControlError(f"File upload is disabled: set {UPLOAD_DIRS_ENV} to the allowed folder(s)")
+        raise ControlError(
+            f"File upload is disabled: set {UPLOAD_DIRS_ENV} to the allowed folder(s)"
+        )
     if not files:
         raise ControlError("No files given")
     checked = []

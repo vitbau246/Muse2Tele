@@ -22,6 +22,17 @@ lieu Muse (qua reset_targets), khong thi nhan Muse "da roi doi" (leave_text). Ti
 reset_full: bo ca du lieu doi (viec, video mau, kich ban; bo nhan vat khoa chuyen vao thu muc luu tru) -- chu bam
 "Reset doi" (moi thiet lap da ve mac dinh) hoac doi sang mau ngu canh khac (bo nhan vat cu khong con dung).
 
+Che do PM (mode "pm", "chief" = profile PM): 1 Muse PM o muc General giao viec cho cac Muse thanh vien, MOI Muse lam
+song song toi da MAX_SLOTS viec, moi loai (SLOT_KINDS: tao anh / sua anh / video / long tieng - phu de) 1 viec (viec dang
+cho gui / dang lam / cho PM cham giu 1 cho), xong phai bao [[xong: T..]]. Muse mo dau moi tin bang [T..] de bot biet tin
+thuoc viec nao (muse_telebot.team_route). Bot tu choi giao cho Muse da co viec cung loai / da du viec (bao lai PM),
+[[giao: rảnh | ...]] = bot chon Muse con cho, khong ai con cho thi xep hang cho (status "hang", to "") va tu giao khi co
+cho trong. Viec cua nguoi dung (khach.py, ma R..) bot tu tao vao hang cho, PM chi cham. PM luon nhan "tinh trang doi" (viec dang chay, Muse ranh, hang cho): kem moi bao cao, khi
+co Muse vua ranh, va khi PM ghi [[tinhtrang: đội]]. Thiet lap: skill_zip {"name", "sha"} (file
+muse_telebot/skill_zips/<sha>.zip, dashboard tai len): dashboard luu che do PM / doi file zip thi xoa du lieu PM + ca doi
+(reset_id), xong bot gui file zip cho tung Muse (ca PM) cai skill, 1 lan / Muse / sha (state "team_skill"); viec moi
+cho Muse cai xong.
+
 Giao thuc: dong [[lenh: ...]] trong tin cua Muse. Bot thuc hien, an dong do khoi Telegram.
     Chi huy:  [[giao: <profile> | <viec>]]               giao viec moi (bot danh so T1, T2...)
               [[giao: Muse2, Muse3 | <viec>]]            giao cung 1 viec cho nhieu Muse (moi Muse 1 ma viec);
@@ -61,6 +72,9 @@ import time
 import unicodedata
 from pathlib import Path
 
+import studio  # xuong phim: day chuyen kich ban -> storyboard -> quay -> dung (doi co "studio" trong muse_team.json)
+import video_standard  # quy chuan san xuat video cua chu: phan doi (TEAM_*) gan vao loi giao / luat cham
+
 HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "muse_team.json"
 POST_MAP_FILE = HERE.parent / "social_post" / "data" / "post_map.json"  # Bang dang bai (dashboard FoxProfile)
@@ -80,8 +94,63 @@ REF_MAX_FILES = 8         # file tham chieu (bo nhan vat, video mau + anh ghep) 
 REF_REPORT_CHARS = 700
 TASKS_KEEP = 100
 
-CHIEF_VERBS = ("giao", "nhan", "lamlai", "danhgia", "kichban")
-WORKER_VERBS = ("xong", "vuong")
+CHIEF_VERBS = ("giao", "nhan", "lamlai", "danhgia", "kichban", "tinhtrang", "phim")  # phim: xuong phim mo du an
+REVIEW_VERBS = ("danhgia", "lamlai")  # xuong phim: Muse cham khau cua Muse khac (QA cuoi) dung 2 lenh nay
+LED_MODES = ("chief", "pm")  # che do co 1 Muse dieu phoi o General (chi huy / PM)
+SKILL_ZIP_DIR = HERE / "skill_zips"  # dashboard luu file skill .zip cua che do PM: <sha>.zip
+SKILL_SHA_RE = re.compile(r"^[0-9a-f]{16,64}$")
+ANY_WORKER = ("ranh", "museranh", "airanh", "tuchon", "batky", "botchon", "any", "free")  # PM: bot chon Muse ranh
+BUSY_STATUSES = ("duyet", "cho", "lam", "bao")  # PM: viec o cac trang thai nay giu 1 cho (slot) cua Muse
+# PM: moi Muse lam song song toi da MAX_SLOTS viec, moi loai 1 viec (task_kind). Viec cua nguoi dung (khach.py) ghi san
+# "kind"; viec PM / chu giao thi bot doan loai tu mo ta.
+MAX_SLOTS = 4
+SLOT_KINDS = {"anh": "tạo ảnh", "suaanh": "sửa ảnh", "video": "video", "longtieng": "lồng tiếng / phụ đề"}
+DUB_RE = re.compile(r"lồng\s*tiếng|long\s*tieng|phụ\s*đề|phu\s*de|thuyết\s*minh|subtitle|\bdub", re.IGNORECASE)
+EDIT_RE = re.compile(r"\b(?:sửa|chỉnh|edit|xoá nền|xóa nền|tách nền|ghép|retouch|phục hồi)\b", re.IGNORECASE)
+WORKER_VERBS = ("xong", "vuong", "eta")  # eta: Muse bao thoi gian du kien nop [[eta: T5 | 15 phut]]
+ETA_KINDS = ("giao", "tiep", "lamlai", "qc")  # tin giao / tra lai viec: Muse phai bao thoi gian du kien
+ETA_MAX_SECONDS = 24 * 3600
+
+
+def eta_rule(tid):
+    """Quy tac gui kem moi tin giao viec: bao thoi gian du kien, lam nhanh nhung khong bo do viec truoc."""
+    return (f"\n\nTHỜI GIAN: ngay khi nhận tin này, trả lời 1 dòng thời gian dự kiến nộp kết quả: [[eta: {tid} | "
+            f"15 phút]] (ghi số phút / giờ, hoặc giờ cụ thể vd 10:30). Làm NHANH NHẤT có thể, nhưng KHÔNG bỏ dở việc "
+            f"trước đang làm: còn việc trước chưa xong thì vẫn làm cho xong (song song nếu được) và tính thời gian đó "
+            f"vào dự kiến. Trễ hơn dự kiến thì báo lại [[eta: {tid} | thời gian mới]] kèm lý do ngắn.")
+
+
+ETA_UNIT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(giờ|gio|tiếng|tieng|h|hours?|hrs?|phút|phut|p|ph|m|mins?|minutes?|"
+                         r"giây|giay|s|sec)\b", re.IGNORECASE)
+ETA_CLOCK_RE = re.compile(r"\b(\d{1,2})[:h](\d{2})\b")
+
+
+def parse_eta(text, now=None):
+    """'15 phút' / '1h30' / '2 tiếng' / '10:30' / '45' (phut) -> thoi diem du kien (epoch); khong doc duoc -> None."""
+    now = now or time.time()
+    raw = (text or "").strip().lower()
+    span = re.search(r"\b([0-4])\s*h\s*(\d{1,2})\b", raw)  # "1h30" = 1 gio 30 phut; "10h30" = luc 10:30
+    if span:
+        raw = raw.replace(span.group(0), f"{span.group(1)} giờ {span.group(2)} phút")
+    clock = ETA_CLOCK_RE.search(raw)
+    if clock and not ETA_UNIT_RE.search(raw.replace(clock.group(0), "")):
+        h, m = int(clock.group(1)), int(clock.group(2))
+        if h < 24 and m < 60:
+            local = time.localtime(now)
+            at = time.mktime((local.tm_year, local.tm_mon, local.tm_mday, h, m, 0, 0, 0, -1))
+            if at < now - 300:  # gio da qua trong ngay: hieu la ngay mai
+                at += 86400
+            return at if at - now <= ETA_MAX_SECONDS else None
+    total = 0.0
+    for num, unit in ETA_UNIT_RE.findall(raw):
+        value = float(num.replace(",", "."))
+        u = unit.lower()
+        total += value * (3600 if u[0] in "gth" and u not in ("giây", "giay") else 1 if u[0] in "s" or u in
+                          ("giây", "giay") else 60)
+    if not total:
+        m = re.fullmatch(r"~?\s*(\d{1,4})\s*", raw)  # chi ghi so: hieu la phut
+        total = int(m.group(1)) * 60 if m else 0
+    return now + total if 0 < total <= ETA_MAX_SECONDS else None
 COMMAND_RE = re.compile(r"\[\[\s*([^\[\]:|\n]{2,20}?)\s*:\s*(.*?)\s*\]\]", re.DOTALL)
 TASK_ID_RE = re.compile(r"^\s*T?\s*(\d{1,6})\s*$", re.IGNORECASE)
 TASK_REF_RE = re.compile(r"(?<![\w/])T(\d{1,6})\b")
@@ -106,8 +175,8 @@ LANG_NAMES = {"vi": "tiếng Việt", "en": "tiếng Anh (English)", "zh": "ti�
               "ko": "tiếng Hàn (한국어)", "th": "tiếng Thái (ไทย)", "id": "tiếng Indonesia (Bahasa Indonesia)"}
 
 STATUS_LABEL = {"duyet": "chờ chủ duyệt", "cho": "chờ gửi", "lam": "đang làm", "bao": "chờ chấm", "dat": "đạt",
-                "bo": "đã bỏ", "can_xem": "cần chủ xem", "loi": "lỗi gửi"}
-OPEN_STATUSES = ("duyet", "cho", "lam", "bao", "can_xem")
+                "bo": "đã bỏ", "can_xem": "cần chủ xem", "loi": "lỗi gửi", "hang": "chờ Muse rảnh"}
+OPEN_STATUSES = ("duyet", "cho", "lam", "bao", "can_xem", "hang")
 CLOSED_STATUSES = ("dat", "bo", "loi")
 
 
@@ -230,12 +299,14 @@ def config(tid=None):
     video = "video" in (raw.get("features") if isinstance(raw.get("features"), list) else [])
     cfg = {"id": raw["id"], "name": str(raw.get("name") or raw["id"]), "default": raw["default"],
            "profiles": raw["profiles"], "skill": str(raw.get("skill") or ""), "video": video,
-           "mode": "chief" if raw.get("mode") == "chief" and chief else "solo",
+           "mode": raw.get("mode") if raw.get("mode") in LED_MODES and chief else "solo",
            "chief": chief,
+           "skill_zip": _skill_zip(raw.get("skill_zip")),
            "approval": "auto" if raw.get("approval") == "auto" else "manual",
            "task_lang": raw.get("task_lang") if raw.get("task_lang") in LANG_NAMES else "",
-           # video dat: off = chi gui topic; ask = nut Dang theo kenh; auto = dua thang vao hang doi kenh mac dinh
-           "post_mode": (raw.get("post_mode") if raw.get("post_mode") in POST_MODES else "ask") if video else "off",
+           # 2026-11-12: chi huy khong con quan ly dang bai. Muse cua profile tick "Tu dong dang" gui video bang link,
+           # chu bam Dang / Tu choi (muse_telebot: post review); "post_mode" cu trong muse_team.json bo qua.
+           "post_mode": "off",
            "post_profile": str(raw.get("post_profile") or "").strip(),
            "roles": {str(k): " ".join(str(v).split()) for k, v in roles.items() if str(v).strip()},
            # profile bo tick tren dashboard: co topic nhung khong o trong doi
@@ -254,11 +325,34 @@ def config(tid=None):
     cfg["one_video"] = video and bool(raw.get("one_video", DEFAULTS["one_video"]))
     # doi khong lam video: anh / ket qua chua dat van gui len Telegram (khong co buoc giu lai cho chi huy cham video)
     cfg["show_failed_media"] = bool(raw.get("show_failed_media", DEFAULTS["show_failed_media"] if video else True))
+    cfg["led"] = cfg["mode"] in LED_MODES
+    cfg["pm"] = cfg["mode"] == "pm"
+    # xuong phim: chi o che do chi huy (chi huy = dao dien); {} = doi thuong
+    block = raw.get("studio") if isinstance(raw.get("studio"), dict) else studio.load_file().get(raw["id"])
+    cfg["studio"] = studio.config(block, chief) if cfg["mode"] == "chief" else {}
     return cfg
 
 
-def post_channels():
-    """Bang dang bai: {profile: {"fanpages": [{id, name}], "tiktok", "caption_lang", ...}} cac profile co dich dang."""
+def _skill_zip(raw):
+    """{"name", "sha"} file skill .zip cua che do PM; {} neu khong co / sai."""
+    if not isinstance(raw, dict) or not SKILL_SHA_RE.match(str(raw.get("sha") or "")):
+        return {}
+    return {"name": " ".join(str(raw.get("name") or "skill.zip").split())[:120] or "skill.zip", "sha": raw["sha"]}
+
+
+def skill_zip_path(info):
+    """Duong dan file skill .zip (None neu chua tai len / da bi xoa)."""
+    path = SKILL_ZIP_DIR / f"{info.get('sha', '')}.zip" if info else None
+    return path if path and path.is_file() else None
+
+
+def lead_title(cfg):
+    return "PM" if cfg.get("pm") else "Đạo diễn" if cfg.get("studio") else "Chỉ huy"
+
+
+def host_channels():
+    """Bang dang bai, kenh moi profile GIU (dang nhap o trinh duyet cua no): {profile: {"fanpages": [{id, name}],
+    "tiktok", "youtube", "caption_lang", ...}}. Dung khi thao tac tren kenh (rebrand, xoa bai, tuong tac cheo)."""
     try:
         raw = json.loads(POST_MAP_FILE.read_text(encoding="utf-8")).get("profiles") or {}
     except (OSError, ValueError, AttributeError):
@@ -267,9 +361,25 @@ def post_channels():
             if isinstance(v, dict) and (v.get("fanpages") or v.get("tiktok") or v.get("youtube"))}
 
 
+def post_channels():
+    """Bang dang bai theo hang doi: {profile: dich cua video dua vao hang doi cua profile do} -- kenh cua profile bat
+    ky theo "routes" (post_routes.resolved_entry: "fanpages" [{id, name, holder}], "tiktok" / "youtube" chuoi hien
+    thi, "tiktoks" / "youtubes", "caption_lang", "holders"). Chi profile co it nhat 1 dich."""
+    import post_routes  # social_post (muse_telebot.py them vao sys.path)
+
+    profiles, routes = post_routes.load(POST_MAP_FILE)
+    out = {}
+    for name in sorted(set(profiles) | set(routes)):
+        entry = post_routes.resolved_entry(profiles, routes, name)
+        if entry["fanpages"] or entry["tiktok"] or entry["youtube"]:
+            out[name] = entry
+    return out
+
+
 def channel_label(name, entry):
     """'P1 — FB: Trang A (123), Trang B · TikTok @abc · YouTube @Kenh'."""
-    pages = ", ".join(f"{p['name']} ({p['id']})" if p.get("name") else str(p["id"])
+    pages = ", ".join((f"{p['name']} ({p['id']})" if p.get("name") else str(p["id"]))
+                      + (f" [{p['holder']}]" if p.get("holder") and p["holder"] != name else "")
                       for p in entry.get("fanpages") or [])
     parts = ([f"FB: {pages}"] if pages else []) + ([f"TikTok @{entry['tiktok']}"] if entry.get("tiktok") else [])         + ([f"YouTube @{entry['youtube']}"] if entry.get("youtube") else [])
     lang = LANG_NAMES.get(entry.get("caption_lang", ""), "")
@@ -300,7 +410,7 @@ def post_caption(info, lang):
 
 def chief():
     cfg = config()
-    return cfg["chief"] if cfg["mode"] == "chief" else None
+    return cfg["chief"] if cfg["led"] else None
 
 
 def _verb(word):
@@ -347,6 +457,153 @@ def targets(raw, workers):
         elif not w:
             bad.append(name.strip())
     return found, bad
+
+
+def any_target(raw):
+    """PM ghi [[giao: rảnh | ...]] / "ai rảnh" / "tự chọn": bot chon Muse ranh (khong ai ranh thi xep hang)."""
+    return _verb(raw) in ANY_WORKER
+
+
+def task_kind(task):
+    """Loai viec (SLOT_KINDS): ghi san ("kind", viec nguoi dung) hoac doan tu mo ta viec."""
+    if task.get("kind") in SLOT_KINDS:
+        return task["kind"]
+    text = task.get("text") or ""
+    if DUB_RE.search(text):
+        return "longtieng"
+    if is_video_task(task):
+        return "video"
+    return "suaanh" if EDIT_RE.search(text) else "anh"
+
+
+CREATE_VIDEO_RE = re.compile(r"tạo\s+video|làm\s+(?:1\s+|một\s+)?video|video\s+mới|kịch\s*bản|phân\s*cảnh|làm\s+đẹp|"
+                             r"chỉnh\s+sửa|cắt\s+ghép|dựng\s+lại|\bedit\b", re.IGNORECASE)
+
+
+def keeps_frames(task):
+    """Viec CHI long tieng / dich / phu de cho video co san: giu nguyen moi khung hinh goc -> khong ap quy chuan
+    hinh (cover dau video, khung trong den / trang, chuyen canh). Sua / lam dep / tao video moi van ap dung."""
+    loai = (task.get("spec") or {}).get("loai") if isinstance(task.get("spec"), dict) else None
+    if loai:
+        return loai == "longtieng"
+    text = task.get("text") or ""
+    return task_kind(task) == "longtieng" and not CREATE_VIDEO_RE.search(text)
+
+
+DUB_KEEP_RULE = ("Việc LỒNG TIẾNG / DỊCH / PHỤ ĐỀ cho video có sẵn: giữ nguyên MỌI khung hình gốc — không cắt, không "
+                 "thêm cover, không sửa khung đen / trắng hay chuyển cảnh có sẵn; chỉ làm phần tiếng (thuyết minh / lồng "
+                 "tiếng) và phụ đề. Quy chuẩn hình (cover đầu video, khung trống, chuyển cảnh) chỉ áp dụng khi làm video "
+                 "mới hoặc khi được giao chỉnh sửa / làm đẹp video.")
+
+
+def worker_load(tasks):
+    """{Muse: [viec dang giu cho cua Muse do]} (cho duyet / cho gui / dang lam / cho cham), cu truoc."""
+    out = {}
+    for t in sorted(tasks.values(), key=lambda x: x.get("created", 0)):
+        if t.get("to") and t["status"] in BUSY_STATUSES:
+            out.setdefault(t["to"], []).append(t)
+    return out
+
+
+def slot_block(load, worker, kind, slots=MAX_SLOTS):
+    """Viec dang chan worker nhan them 1 viec loai kind (viec cung loai, hoac viec dau tien khi da du slots viec);
+    None = nhan duoc."""
+    mine = load.get(worker) or []
+    same = next((t for t in mine if task_kind(t) == kind), None)
+    return same or (mine[0] if len(mine) >= slots else None)
+
+
+def route_task(tasks, worker, text, chat_at=0):
+    """Ma viec cua tin Muse worker vua viet (None = tin thuong). Thu tu: ma [T..] o dau tin; ma trong lenh [[xong /
+    vuong]]; ma viec duy nhat duoc nhac trong tin; khong ghi ma thi viec vua gui gan nhat (dang lam truoc, cho cham sau)
+    -- tru khi chu nhan thang cho Muse (chat_at) sau lan gui viec do: tin la tra loi chu."""
+    mine = [t for t in tasks.values() if t["to"] == worker and t["status"] in ("lam", "bao")]
+    if not mine:
+        return None
+    ids = {t["id"] for t in mine}
+    head = [i for i in task_refs((text or "")[:80]) if i in ids]
+    if head:
+        return head[0]
+    named = [task_id(args[0]) for _, args in parse(text, WORKER_VERBS) if args]
+    named = [i for i in named if i in ids]
+    if named:
+        return named[0]
+    refs = [i for i in task_refs(text) if i in ids]
+    if len(refs) == 1:
+        return refs[0]
+    lam = sorted((t for t in mine if t["status"] == "lam"), key=lambda t: t.get("sent_at", 0))
+    pick = lam[-1] if lam else max(mine, key=lambda t: t.get("sent_at", 0))
+    return None if chat_at > (pick.get("sent_at") or 0) else pick["id"]
+
+
+def free_kinds(load, worker, slots=MAX_SLOTS):
+    return [k for k in SLOT_KINDS if not slot_block(load, worker, k, slots)]
+
+
+def busy_workers(tasks):
+    """PM: {Muse: viec cu nhat Muse do dang giu} -- Muse co it nhat 1 viec (khong con ranh han)."""
+    return {w: mine[0] for w, mine in worker_load(tasks).items()}
+
+
+def backlog(tasks):
+    """PM: viec chua co Muse nhan (cho Muse ranh): uu tien (prio: 0 chu / PM, 1 Pro, 2 Free) roi cu truoc."""
+    return sorted((t for t in tasks.values() if t["status"] == "hang"),
+                  key=lambda t: (t.get("prio", 0), t.get("created", 0)))
+
+
+def pm_status(workers, tasks, now=None, notes=()):
+    """Tinh trang doi gui PM: so viec dang chay, cho trong cua tung Muse, hang cho."""
+    now = now or time.time()
+    load = worker_load(tasks)
+    free = [w for w in workers if not load.get(w)]
+    queue = backlog(tasks)
+    running = sum(len(load.get(w) or []) for w in workers)
+    lines = [f"TÌNH TRẠNG ĐỘI (bot ghi, bản chuẩn): {running} việc đang chạy · {len(free)}/{len(workers)} Muse rảnh "
+             f"hẳn · {len(queue)} việc trong hàng chờ. Mỗi Muse làm song song tối đa {MAX_SLOTS} việc, mỗi loại "
+             f"({', '.join(SLOT_KINDS.values())}) 1 việc."]
+    for w in workers:
+        mine = load.get(w) or []
+        if not mine:
+            lines.append(f"- {w}: RẢNH — giao được ngay")
+            continue
+        parts = []
+        for t in mine:
+            mins = int((now - (t.get("sent_at") or t.get("created") or now)) // 60)
+            state = {"lam": f"đang làm {mins} phút", "bao": "chờ chấm", "cho": "bot sắp gửi",
+                     "duyet": "chờ chủ duyệt"}.get(t["status"], STATUS_LABEL.get(t["status"], t["status"]))
+            parts.append(f"{t['id']} {SLOT_KINDS[task_kind(t)]}" + (" (người dùng)" if t.get("req") else "")
+                         + f" {state}" + (f" ({part_label(t)})" if part_label(t) else "")
+                         + ("" if t.get("req") else f": {short(t['text'], 60)}"))
+        room = free_kinds(load, w)
+        lines.append(f"- {w}: {len(mine)}/{MAX_SLOTS} việc — " + "; ".join(parts)
+                     + (f" · còn nhận: {', '.join(SLOT_KINDS[k] for k in room)}" if room else " · ĐẦY"))
+    if queue:
+        lines.append("Hàng chờ (bot tự giao cho Muse còn chỗ, theo thứ tự): "
+                     + "; ".join(f"{t['id']} {SLOT_KINDS[task_kind(t)]}"
+                                 + (" (người dùng)" if t.get("req") else f" {short(t['text'], 60)}")
+                                 for t in queue[:10]))
+    lines += [f"⚠️ {n}" for n in notes]
+    return "\n".join(lines)
+
+
+def pm_update_text(status, why=""):
+    """Tin "cap nhat doi" bot gui PM (co Muse vua ranh / bot tu choi lenh / PM hoi tinh trang)."""
+    return ("[Cập nhật đội từ bot]" + (f" {why}" if why else "") + f"\n{status}\n\n"
+            "Còn việc của chủ chưa giao thì giao cho Muse RẢNH: [[giao: tên Muse | việc]] hoặc [[giao: rảnh | việc]]. "
+            "Hết việc thì chỉ trả lời ngắn \"Đã nắm tình trạng đội\", không giao thêm việc chủ không yêu cầu.")
+
+
+def skill_text(name, is_pm):
+    """Tin kem file skill .zip gui cho tung Muse sau khi xoa du lieu (che do PM)."""
+    who = ("Bạn là PM của đội: dùng bộ skill này khi chia việc, viết lời giao và chấm kết quả." if is_pm else
+           "Bạn là thành viên của đội: dùng bộ skill này để làm các việc PM giao qua bot ([Việc T...]).")
+    return (f"Cài bộ skill trong file đính kèm \"{name}\" (cả đội dùng cùng 1 bộ):\n"
+            "1. Giải nén file .zip, đọc toàn bộ các file hướng dẫn (SKILL.md, README, các file .md / .txt và thư mục con).\n"
+            "2. Cài thành skill của bạn (nếu bạn có mục Skills thì thêm vào đó), và lưu vào bộ nhớ dài hạn: tên skill, "
+            "khi nào dùng, quy trình và luật trong đó. Áp dụng cho mọi việc từ giờ.\n"
+            f"3. {who}\n\n"
+            "Trả lời ngắn: xác nhận đã cài, liệt kê tên các skill và mỗi skill 1 dòng dùng để làm gì. Không làm sản "
+            "phẩm nào cho đến khi được giao việc.")
 
 
 def sample_id(raw):
@@ -397,6 +654,8 @@ LOCK_INFO_FILE = "info.json"    # {"source": "T30", "samples": ["M2"], "text": "
 def is_character_set(task):
     """Viec da dat tao bo nhan vat: mo ta nhac 'nhan vat' va ket qua chi gom anh (>= 2 anh, khong video). Chi xet ten
     file (viec tao tu ban bot cu chi co "files", file co the da bi don)."""
+    if task.get("project"):  # xuong phim: anh thiet ke / storyboard di theo du an, khong khoa bo nhan vat chung
+        return False
     files = task.get("passed_files") or task.get("files") or []
     plain = _verb(task.get("text") or "")
     return (task.get("status") == "dat" and len(files) >= 2
@@ -635,6 +894,8 @@ def setup_text(cfg, profile, is_chief):
     rule = f"từ giờ luôn trả lời, viết kịch bản, lời thoại và caption bằng {lang}." if lang else ""
     if not context:
         return f"Cập nhật bộ nhớ dài hạn: {rule}\n\nTrả lời ngắn: xác nhận đã lưu."
+    if cfg.get("studio") and (is_chief or profile in studio.members(cfg["studio"])):
+        return studio.setup_text(context, lang, is_chief)  # xuong phim: thoai goc EN / ZH, thuyet minh tieng Viet
     if is_chief:
         scope = ("Các Muse trong đội KHÔNG biết thiết lập này: khi giao việc, ghi đủ các luật / thông tin trong thiết "
                  "lập mà việc đó cần (nhân vật, định dạng, thời lượng, ngôn ngữ...), và dùng thiết lập này để chấm.")
@@ -757,18 +1018,43 @@ def briefing(cfg, workers, locks=None, samples=None, scripts=None):
     else:
         video = ("• Nhiều phần cùng 1 việc: thêm số phần ở cuối, vd [[giao: tên Muse | mô tả việc | 3 phần]]. "
                  "Muse nộp từng phần; đạt thì bot tự bảo làm phần tiếp.\n")
+    if cfg.get("pm"):
+        intro = (
+            "Từ giờ bạn là PM (quản lý dự án) của một đội Muse. Chủ nhắn cho bạn qua nhóm Telegram; bot Muse2Tele chuyển "
+            "tin giữa bạn và các Muse thành viên (các Muse không nhìn thấy nhau, chỉ nhận đúng việc bot chuyển). Cả đội "
+            "đã được cài CÙNG 1 bộ skill, nên Muse nào cũng làm được mọi việc.\n\n"
+            "Đội của bạn:\n" + "\n".join(lines) + "\n\n"
+            "Nhiệm vụ: nhận yêu cầu / dự án của chủ, chia thành các việc nhỏ độc lập, giao cho Muse RẢNH, theo dõi, chấm "
+            "và giao tiếp việc còn lại cho tới khi xong dự án. Không tự làm phần việc đã giao. Chỉ giao việc thuộc yêu cầu "
+            "của chủ; muốn làm thêm thì đề xuất, chủ đồng ý mới giao. Xong dự án thì báo chủ và dừng.\n\n"
+            "LUẬT PM (bot giữ đúng luật này):\n"
+            f"• Mỗi Muse làm song song tối đa {MAX_SLOTS} việc, mỗi loại ({', '.join(SLOT_KINDS.values())}) 1 việc. "
+            "Một việc giữ chỗ của Muse từ lúc được giao tới khi đạt (hoặc bị dừng); làm xong Muse phải báo [[xong]], "
+            "bot chuyển báo cáo cho bạn chấm.\n"
+            "• Giao cho Muse đang có việc CÙNG LOẠI hoặc đã đủ việc: bot KHÔNG giao và báo lại bạn. Luôn xem TÌNH "
+            "TRẠNG ĐỘI (cột \"còn nhận\") trước khi giao.\n"
+            "• Bot gửi bạn TÌNH TRẠNG ĐỘI (số việc đang chạy, Muse rảnh, hàng chờ) kèm mỗi báo cáo và mỗi khi có Muse "
+            "vừa rảnh. Hỏi bất kỳ lúc nào: [[tinhtrang: đội]].\n\n")
+        give = ("• Giao việc: [[giao: tên Muse RẢNH | mô tả việc]] — mô tả tự đủ thông tin (Muse không thấy cuộc trò "
+                "chuyện của bạn). Để bot chọn: [[giao: rảnh | mô tả việc]] — bot giao cho Muse rảnh; không ai rảnh thì "
+                "việc vào HÀNG CHỜ và bot tự giao khi có Muse rảnh (giao trước nhiều việc vào hàng chờ được). "
+                "[[giao: cả đội | ...]] = mỗi Muse đang rảnh 1 bản.\n")
+    else:
+        intro = (
+            "Từ giờ bạn là CHỈ HUY của một đội Muse. Chủ nhắn cho bạn qua nhóm Telegram; bot Muse2Tele chuyển tin giữa "
+            "bạn và các Muse khác (các Muse không nhìn thấy nhau, chỉ nhận đúng phần việc bot chuyển).\n\n"
+            "Đội của bạn:\n" + "\n".join(lines) + "\n\n"
+            "Nhiệm vụ: nhận yêu cầu của chủ, chia thành việc rõ ràng, giao cho Muse phù hợp, theo dõi và chấm chất "
+            "lượng. Không tự làm phần việc đã giao cho người khác. CHỈ giao việc mới khi chủ yêu cầu; thấy cần làm thêm "
+            "gì thì đề xuất, chủ đồng ý mới giao. Việc đạt thì dừng, chờ chủ.\n\n")
+        give = ("• Giao việc: [[giao: tên Muse | mô tả việc]] — mô tả tự đủ thông tin (Muse làm không thấy cuộc trò "
+                "chuyện của bạn). Cùng 1 việc cho nhiều Muse: [[giao: Muse2, Muse3 | ...]] hoặc [[giao: cả đội | ...]] — "
+                "mỗi Muse 1 mã việc T1, T2..., tự dùng bộ nhân vật của mình.\n")
     return (
-        "Từ giờ bạn là CHỈ HUY của một đội Muse. Chủ nhắn cho bạn qua nhóm Telegram; bot Muse2Tele chuyển tin giữa bạn "
-        "và các Muse khác (các Muse không nhìn thấy nhau, chỉ nhận đúng phần việc bot chuyển).\n\n"
-        "Đội của bạn:\n" + "\n".join(lines) + "\n\n"
-        "Nhiệm vụ: nhận yêu cầu của chủ, chia thành việc rõ ràng, giao cho Muse phù hợp, theo dõi và chấm chất lượng. "
-        "Không tự làm phần việc đã giao cho người khác. CHỈ giao việc mới khi chủ yêu cầu; thấy cần làm thêm gì thì đề "
-        "xuất, chủ đồng ý mới giao. Việc đạt thì dừng, chờ chủ.\n\n"
+        intro +
         "LỆNH: mỗi lệnh 1 dòng riêng, đúng dạng hai dấu ngoặc vuông. Bot thực hiện và ẩn dòng đó khỏi Telegram. Không "
         "viết các mẫu này khi không định ra lệnh.\n"
-        "• Giao việc: [[giao: tên Muse | mô tả việc]] — mô tả tự đủ thông tin (Muse làm không thấy cuộc trò chuyện của "
-        "bạn). Cùng 1 việc cho nhiều Muse: [[giao: Muse2, Muse3 | ...]] hoặc [[giao: cả đội | ...]] — mỗi Muse 1 mã "
-        "việc T1, T2..., tự dùng bộ nhân vật của mình.\n"
+        + give
         + video +
         "• Nhắn thêm / trả lời Muse đang làm: [[nhan: mã việc | nội dung]]\n"
         f"• Yêu cầu làm lại: [[lamlai: mã việc | cần sửa gì]] (mỗi việc / mỗi video tối đa {r} lần)\n"
@@ -788,7 +1074,10 @@ def briefing(cfg, workers, locks=None, samples=None, scripts=None):
 VIDEO_QC_RULE = (
     "Bot tự đo kỹ thuật mọi video nộp (máy đo, tin hơn mắt): trùng file đã nộp, không có tiếng, sai khung dọc / "
     "ngang, sai thời lượng so với mẫu → bot trả Muse làm lại ngay, bạn không phải chấm. Báo cáo nào cũng có dòng "
-    "\"Bot đo: ...\": dùng đúng số đó; không chấm đạt video bot ghi KHÔNG có tiếng.\n\n")
+    "\"Bot đo: ...\": dùng đúng số đó; không chấm đạt video bot ghi KHÔNG có tiếng hoặc có khung trống.\n\n"
+    + video_standard.TEAM_CHIEF_CHECK
+    + "Ngoại lệ: việc chỉ LỒNG TIẾNG / DỊCH / PHỤ ĐỀ cho video có sẵn thì hình giữ nguyên gốc là đúng — không chấm "
+      "cover, khung trống, chuyển cảnh (báo cáo sẽ ghi rõ).\n\n")
 VIDEO_SUMMARY_RULE = (
     f"Trang tổng hợp video: giữ MỘT trang artifact tên \"{ARTIFACT_NAME}\", dạng bảng, mỗi video 1 dòng: Mã việc | "
     "Muse tạo | Video (thứ tự) | Link tải | Caption | Hashtag | Điểm | Trạng thái | Chỉ đạo tiếp. Mỗi báo cáo video "
@@ -841,7 +1130,7 @@ def _footer(task, cfg, target=None):
         rule = (f"\n\nVideo này chia {parts} đoạn. Lúc này CHỈ làm ĐOẠN {task.get('part', 1)}/{parts} theo kịch bản "
                 f"(đúng mốc giây của đoạn này): nộp đúng 1 file video của đoạn đó rồi DỪNG chờ chấm. Cùng nhân vật, "
                 f"trang phục, tóc, bối cảnh, ánh sáng, khung hình với các đoạn trước; bot sẽ nối các đoạn đạt thành 1 "
-                f"video, nên KHÔNG thêm intro / outro / logo / phụ đề tiêu đề ở đầu hay cuối đoạn.")
+                f"video, nên {video_standard.TEAM_SEGMENT_COVER}")
     elif parts > 1:
         rule = (f"\n\nViệc này gồm {parts} video. Lúc này CHỈ làm video {task.get('part', 1)}/{parts}: làm xong thì "
                 f"gửi đúng 1 video đó rồi DỪNG chờ chấm, không làm trước video sau. Video đạt thì bot báo bạn làm "
@@ -864,6 +1153,9 @@ def _footer(task, cfg, target=None):
                            f"ngôn ngữ này>\n" for code in caption_langs(cfg, task.get("to", "")))
                  + "Hashtag: <các hashtag, cách nhau bởi dấu cách>\n"
                  "Link tải: <nếu có link https://muse.ai/files/..., không có thì bỏ dòng này>")
+        rule += (video_standard.TEAM_SUBMIT_DUB if keeps_frames(task) else video_standard.TEAM_SUBMIT).format(tid=tid)
+    if keeps_frames(task):
+        rule += "\n\n" + DUB_KEEP_RULE
     lang = lang_name(cfg, task.get("to", ""))
     if lang:
         rule += f"\n\nTrả lời và làm sản phẩm bằng {lang}."
@@ -879,15 +1171,30 @@ STOP_RULE = ("Chỉ làm đúng phần việc này. Ghi [[xong]] xong thì DỪN
 
 
 def worker_text(task, kind, text, cfg, prefix="", refs="", target=None):
+    if task.get("project"):  # xuong phim: dau tin ghi du an + khau, phan cuoi theo khau (khong luat video mau / caption)
+        eta = eta_rule(task["id"]) if kind in ETA_KINDS else ""
+        return (prefix + studio.head(task, kind, cfg["max_rounds"]) + f"\n{text}" + (f"\n\n{refs}" if refs else "")
+                + eta + studio.footer(task)).strip()
     tid, pl = task["id"], part_label(task)
     pl = f" — {pl}" if pl else ""
-    head = {"giao": f"[Việc {tid} — Chỉ huy giao{pl}]",
+    lead = lead_title(cfg)
+    head = {"giao": f"[Việc {tid} — {lead} giao{pl}]",
             "tiep": f"[Việc {tid}{pl}]",
             "lamlai": f"[Việc {tid}{pl} — làm lại lần {task.get('round', 0)}/{cfg['max_rounds']}] Chưa đạt, cần sửa:",
-            "qc": f"[Việc {tid}{pl} — bot trả lại vì lỗi kỹ thuật] Video vừa nộp chưa được chuyển chỉ huy:",
-            "nhan": f"[Việc {tid} — Chỉ huy nhắn]",
+            "qc": f"[Việc {tid}{pl} — bot trả lại vì lỗi kỹ thuật] Video vừa nộp chưa được chuyển {lead.lower()}:",
+            "nhan": f"[Việc {tid} — {lead} nhắn]",
             "nhac": f"[Việc {tid} — Bot nhắc]"}[kind]
-    return (prefix + f"{head}\n{text}" + (f"\n\n{refs}" if refs else "") + _footer(task, cfg, target)).strip()
+    rule = PM_WORKER_RULE.replace("{tid}", tid) if cfg.get("pm") and kind == "giao" else (
+        TAG_RULE.replace("{tid}", tid) if cfg.get("pm") else "")
+    eta = eta_rule(tid) if kind in ETA_KINDS else ""
+    return (prefix + f"{head}\n{text}" + (f"\n\n{refs}" if refs else "") + rule + eta
+            + _footer(task, cfg, target)).strip()
+
+
+TAG_RULE = "\n\nMở đầu MỌI tin trả lời về việc này bằng [{tid}] để bot biết tin thuộc việc nào."
+PM_WORKER_RULE = (f"\n\nĐội làm theo chế độ PM: bạn có thể đang làm song song tối đa {MAX_SLOTS} việc khác loại (mỗi "
+                  "việc 1 mã). Mở đầu MỌI tin trả lời về việc này bằng [{tid}] để bot biết tin thuộc việc nào. Làm "
+                  "xong phải BÁO LẠI PM: gửi kết quả + tóm tắt ngắn đã làm gì, rồi ghi [[xong: {tid}]].")
 
 
 def next_part_text(task, score, note):
@@ -953,11 +1260,12 @@ def board(tasks, limit=15):
         extra += f" · điểm {', '.join(scores)}" if scores else ""
         extra += f" · chưa đạt {t['round']} lần" if t.get("round") else ""
         extra += " · quá hạn" if t.get("overdue") and t["status"] == "lam" else ""
-        out.append(f"{t['id']} {t['to']}: {STATUS_LABEL.get(t['status'], t['status'])}{extra} — {short(t['text'], 70)}")
+        out.append(f"{t['id']} {t['to'] or '(chưa có Muse)'}: {STATUS_LABEL.get(t['status'], t['status'])}{extra} — "
+                   f"{short(t['text'], 70)}")
     return "\n".join(out)
 
 
-def report_text(task, tasks, why, cfg, note="", scripts=None):
+def report_text(task, tasks, why, cfg, note="", scripts=None, status=""):
     body = "\n\n".join(task.get("report") or []).strip() or "(Muse không viết chữ nào)"
     if len(body) > REPORT_MAX_CHARS:
         body = body[:REPORT_MAX_CHARS].rstrip() + "\n…(đã cắt bớt, xem đủ trong topic " + task["to"] + ")"
@@ -976,13 +1284,17 @@ def report_text(task, tasks, why, cfg, note="", scripts=None):
                    "bản, mặt từng nhân vật giống ảnh bộ nhân vật khoá (bot đính kèm sau ảnh của Muse) và giống nhau "
                    "giữa các ảnh, tóc + trang phục đúng kịch bản, không logo / chữ. Mặt khác bộ khoá hoặc thiếu giai "
                    "đoạn → chưa đạt, ghi rõ ảnh nào sai gì.\n")
-    elif cfg.get("video", True) and is_video_task(task):
+    elif cfg.get("video", True) and is_video_task(task) and not task.get("req") and not task.get("project"):
         info = video_info(task)
         missing = [name for name, key in (("caption", "caption"), ("hashtag", "hashtag")) if not info[key]]
         summary = (f"\nDòng chuẩn cho trang \"{ARTIFACT_NAME}\":\n{summary_row(task, info)}\n"
                    + (f"Muse chưa ghi {', '.join(missing)}: ghi \"chưa có\" trong trang, nhắc Muse bổ sung khi chấm.\n"
                       if missing else ""))
     qc = "".join(f"Bot đo: {x}\n" for x in task.get("qc") or [])
+    if keeps_frames(task):  # long tieng / phu de: hinh giu nguyen goc la dung, khong cham cover / khung trong
+        qc += ("CHẤM VIỆC LỒNG TIẾNG / PHỤ ĐỀ: hình giữ nguyên video gốc là ĐÚNG — KHÔNG chấm cover, khung trống đen / "
+               "trắng, chuyển cảnh. Chỉ chấm tiếng (lồng tiếng / thuyết minh), phụ đề, khớp thời gian, đúng ngôn ngữ, "
+               "giữ nguyên hình và thời lượng gốc.\n")
     used = task.get("script") or {}
     script_line = ""
     for sid, v in used.items():
@@ -996,22 +1308,27 @@ def report_text(task, tasks, why, cfg, note="", scripts=None):
             + (f"\n({files} ảnh/video/file kết quả đính kèm.)\n" if files else "\n(Không có ảnh/video đính kèm.)\n")
             + qc + summary
             + (f"{note}\n" if note else "")
-            + f"\nBảng việc hiện tại (bản chuẩn):\n{board(tasks)}\n\n"
+            + (f"\n{status}\n" if status else f"\nBảng việc hiện tại (bản chuẩn):\n{board(tasks)}\n")
+            + "\n"
             f"Chấm bằng [[danhgia: {task['id']} | điểm/10 | nhận xét]]. Từ {p}/10 là đạt ({after}); dưới {p}/10 bot "
             f"gửi nhận xét để Muse làm lại "
             + (f"(còn {left} lần)." if left > 0 else "— nhưng đã hết lượt làm lại: dưới mức này bot dừng việc, báo chủ.")
             + f" Muốn đổi yêu cầu thì dùng [[lamlai: {task['id']} | cần sửa gì]].")
 
 
-def new_task(tasks, seq, to, text, parts=1, segment=False, stage=""):
+def new_task(tasks, seq, to, text, parts=1, segment=False, stage="", kind="", req="", prio=0, target=None):
+    """Viec moi (cho chu duyet). to "" = PM giao "rảnh" ma chua Muse nao ranh: viec vao hang cho ("hang").
+    kind: loai viec (SLOT_KINDS, "" = doan tu mo ta); req: ma yeu cau cua nguoi dung (khach.py); prio: thu tu hang cho
+    (0 chu / PM, 1 Pro, 2 Free); target: chuan ky thuat video ({duration, shape, sound}) bot do khi Muse nop."""
     tid = f"T{seq}"
     now = time.time()
-    tasks[tid] = {"id": tid, "to": to, "text": text, "status": "duyet", "created": now, "updated": now, "round": 0,
+    tasks[tid] = {"id": tid, "to": to, "text": text, "status": "duyet" if to else "hang", "created": now, "updated": now, "round": 0,
                   "queue": [], "report": [], "files": [], "done": "", "last_out": 0, "sent_at": 0, "score": "",
                   "note": "", "overdue": False, "fails": 0, "parts": parts, "part": 1, "scores": [],
                   "passed_files": [], "passed_report": [], "history": [], "nudged": False, "told": False,
                   "segment": bool(segment and parts > 1), "part_videos": {}, "qc": [], "qc_returns": 0,
-                  "script": {}, "target": {}, "stage": stage, "look_files": []}
+                  "script": {}, "target": dict(target or {}), "stage": stage, "look_files": [],
+                  "kind": kind if kind in SLOT_KINDS else "", "req": req, "prio": prio}
     if len(tasks) > TASKS_KEEP:
         for old in sorted(tasks.values(), key=lambda t: t["updated"]):
             if len(tasks) <= TASKS_KEEP:
@@ -1019,3 +1336,71 @@ def new_task(tasks, seq, to, text, parts=1, segment=False, stage=""):
             if old["status"] not in OPEN_STATUSES:
                 tasks.pop(old["id"])
     return tasks[tid]
+
+
+# ---------- Chi tieu kenh (2026-11-25): bot tu giao viec lam video cho tung chu de kenh ----------
+# channel_quota.json: {"per_day": 5, "topics": {"Muse2": [{"topic": "Vịt Bầu 3D", "channel": "Fanpage ...",
+# "kind": "video" | "longtieng", "brief": "..."}]}}. Moi kenh trong Bang dang bai co 1 chu de rieng; Muse ranh ma chu de
+# cua Muse do hom nay chua du per_day viec thi bot giao 1 viec (khong cho PM: PM chi giao khi chu nhan).
+
+QUOTA_FILE = HERE / "channel_quota.json"
+QUOTA_COUNTED = ("duyet", "cho", "lam", "bao", "hang", "dat")  # viec dang chay hoac da dat (khong tinh bo / loi)
+
+
+def quota_config(path=None):
+    """Doc chi tieu kenh; loi / thieu file -> {"per_day": 0, "topics": {}} (tat)."""
+    try:
+        raw = json.loads(Path(path or QUOTA_FILE).read_text(encoding="utf-8"))
+        per_day = max(0, int(raw.get("per_day") or 0))
+        topics = {}
+        for worker, items in (raw.get("topics") or {}).items():
+            good = [dict(i) for i in items or [] if isinstance(i, dict) and str(i.get("topic") or "").strip()
+                    and i.get("kind") in SLOT_KINDS]
+            if good:
+                topics[str(worker)] = good
+        return {"per_day": per_day, "topics": topics}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"per_day": 0, "topics": {}}
+
+
+def quota_counts(tasks, now=None):
+    """{chu de: so viec hom nay (gio may) dang chay / da dat}."""
+    day = time.strftime("%Y-%m-%d", time.localtime(now or time.time()))
+    out = {}
+    for t in tasks.values():
+        if t.get("quota") and t["status"] in QUOTA_COUNTED \
+                and time.strftime("%Y-%m-%d", time.localtime(t.get("created") or 0)) == day:
+            out[t["quota"]] = out.get(t["quota"], 0) + 1
+    return out
+
+
+def quota_pick(conf, tasks, worker, load, now=None):
+    """Chu de bot giao tiep cho worker: (muc, so thu tu hom nay) hoac None. Moi Muse chi 1 viec chi tieu mo 1 luc;
+    loai viec (video / long tieng) phai con cho; chu de thieu nhieu nhat truoc, bang nhau theo thu tu trong file."""
+    items = conf["topics"].get(worker) or []
+    if not conf["per_day"] or not items:
+        return None
+    if any(t.get("quota") for t in load.get(worker) or []):
+        return None
+    counts = quota_counts(tasks, now)
+    open_items = [(counts.get(i["topic"], 0), n, i) for n, i in enumerate(items)
+                  if counts.get(i["topic"], 0) < conf["per_day"] and not slot_block(load, worker, i["kind"])]
+    if not open_items:
+        return None
+    done, _, item = min(open_items, key=lambda x: (x[0], x[1]))
+    return item, done + 1
+
+
+def quota_text(item, nth, per_day):
+    """Loi giao viec chi tieu (PM khong viet: bot viet theo chu de kenh)."""
+    topic, channel, brief = item["topic"], item.get("channel") or "", item.get("brief") or ""
+    if item["kind"] == "longtieng":
+        head = (f"Lồng tiếng Việt 1 video Douyin MỚI cho kênh {channel}, chủ đề \"{topic}\": {brief}. "
+                "Tự tìm trên Douyin 1 video đúng chủ đề mà em CHƯA làm (không lặp video đã lồng tiếng trước đây), "
+                "khung dọc, nét; lồng tiếng tự nhiên, phụ đề tiếng Việt. Không tải được video thì viết [[tai: <link> | video]] "
+                "để bot tải bản không watermark gửi vào chat.")
+    else:
+        head = (f"Làm 1 video MỚI cho kênh {channel}, chủ đề \"{topic}\": {brief}. "
+                "Ý tưởng mới, không lặp video đã làm; khung dọc 9:16, có tiếng, nhân vật nhất quán giữa các cảnh.")
+    return (f"{head}\nKhi nộp, ghi POSTKIT với \"topic\": \"{topic}\" đúng nguyên văn (sai topic là video đăng nhầm "
+            f"kênh). (Chỉ tiêu kênh: video thứ {nth}/{per_day} hôm nay của chủ đề này.)")

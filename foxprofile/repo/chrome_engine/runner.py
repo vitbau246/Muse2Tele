@@ -19,10 +19,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from chrome_engine import fetch
+from chrome_engine import fetch, webstore
 from chrome_engine.engine import ChromeEngine
 from src.core.config import DATA_DIR, HEADLESS, RESTORE_TABS
 from src.services.browser import control, downloads, session
+from src.services.browser.driver_watch import driver_lost
 from src.services.browser.runner import restore_tabs, snapshot_tabs
 
 _shutdown = asyncio.Event()
@@ -105,6 +106,7 @@ async def run_browser(
         for warning in engine.warnings:
             _say(f"Warning: {warning}")
         downloads.install(context)
+        webstore.attach(context, engine.install_extension, _say)
         if not context.pages:
             await context.new_page()
         if RESTORE_TABS:
@@ -138,10 +140,14 @@ async def run_browser(
         )
         close_task = asyncio.create_task(close_event.wait())
         shutdown_task = asyncio.create_task(_shutdown.wait())
+        driver_task = asyncio.create_task(driver_lost(context))
         done, pending = await asyncio.wait(
-            [close_task, shutdown_task], return_when=asyncio.FIRST_COMPLETED
+            [close_task, shutdown_task, driver_task], return_when=asyncio.FIRST_COMPLETED
         )
-        if close_task in done:
+        if driver_task in done:
+            _say(f"Playwright driver stopped: {driver_task.result()[:220]}")
+            _say("BROWSER_CLOSED")
+        elif close_task in done:
             _say("BROWSER_CLOSED")
         elif RESTORE_TABS:
             session.save(profile_dir, [p.url for p in context.pages if not p.is_closed()])

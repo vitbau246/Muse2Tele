@@ -136,6 +136,32 @@ Mẹo:
 - Mặc định mỗi Muse **gửi kèm link tải tạm (hạn 3 ngày) ngay sau mỗi file**. muse.ai không có cài đặt cho việc này,
   nên bot tự gửi quy tắc vào bộ nhớ dài hạn của từng Muse: 1 lần khi Muse rảnh, gửi lại sau khi reset Muse.
 
+## Quy chuẩn sản xuất video (mọi Muse)
+
+Bot gửi **quy chuẩn sản xuất video** của chủ vào bộ nhớ dài hạn của mọi Muse làm video (trừ chỉ huy / PM của đội):
+1 lần khi Muse rảnh, gửi lại sau khi reset Muse hoặc khi đổi phiên bản (state `video_rule`). Nội dung ở
+`muse_telebot\video_standard.py`, gồm:
+
+- **Video nặng:** quá 100 MB thì nén trước; vẫn quá mới chia phần, cắt ở khoảnh khắc hồi hộp, phần sau lặp ~5 giây
+  cuối của phần trước, tên `<tên>-phan-1.mp4`..., tiêu đề "(Phần 1/3)".
+- **Hình và tiếng:** cover dọc ở đầu video (≤ 1 giây, tiêu đề to trong vùng an toàn của TikTok / Reels); không khung
+  trống đen / trắng; lọc ồn; khoá giọng theo series; 9:16, phong cách điện ảnh, tối thiểu 1080x1920, 4K khi vẫn
+  ≤ 100 MB.
+- **Video nguồn:** SnapVidBox, không được thì yt-dlp, chất lượng cao nhất; phải làm mới nội dung, không dùng nội dung
+  cấm đăng lại.
+- **Thuyết minh / phụ đề:** dùng file phụ đề gốc để tóm tắt và lên kế hoạch; nghe tiếng gốc để chọn giọng và xưng
+  hô; phụ đề ở 1/3 dưới (trên vùng nút của nền tảng), chữ to có nền, tối đa 2 dòng, che phụ đề cứng cũ.
+- **Quy trình tạo video:** phân cảnh 3–9 giây; đồng nhất nhân vật trong cảnh; đổi góc máy giữa phân cảnh; tối thiểu
+  4 ảnh khung chính mỗi phân cảnh để QA; storyboard tự QA; xem lại mỗi giây 1 khung sau khi tạo.
+
+Cách **gửi** video nằm trong quy tắc gửi link (phụ thuộc ô *Muse đính kèm video vào chat* của profile): mỗi video
+thêm 1 **trang thông tin tạm 48 giờ** (mã việc nếu có, tiêu đề, mô tả, hashtag, ô video), gửi trên dòng
+`TRANG: <link>`; bot vẫn tải video từ dòng `VIDEO: <tên>.mp4 - <link tải thẳng>`, bỏ qua dòng TRANG khi tìm link video
+và hiện link trang trên thẻ duyệt.
+
+**Bot tự đo khung trống đen / trắng** (≥ 0,4 giây, ffmpeg `blackdetect`): thẻ duyệt đăng hiện cảnh báo; việc đội và
+lô thử chủ đề coi là lỗi nặng, trả Muse làm lại.
+
 ## Các lệnh của bot
 
 Bot tự khai báo menu lệnh (gõ `/` để xem) và lời giới thiệu với Telegram mỗi khi khởi động, nên **không cần** 
@@ -148,16 +174,18 @@ vào BotFather để đặt `/setcommands`, `/setdescription` hay `/setabouttext
 | `/gan` | Trong topic | Gán topic này với một profile: tên topic trùng tên profile thì gán luôn, không thì bot hiện nút chọn profile. `/gan tên_profile` để gán thẳng. Gán lại thì thay liên kết cũ (mỗi profile 1 topic) |
 | `/kiemtra` | Chat riêng hoặc nhóm | Kiểm tra IP từng profile, cảnh báo IP Việt Nam |
 | `/tach` | Trong topic của 1 Muse thành viên, `/tach tên_profile`, hoặc ở General (bot hiện nút chọn Muse) | **Tách 1 Muse khỏi đội** (chế độ có chỉ huy): chọn *Tách + xoá dữ liệu Muse* hoặc *Tách, giữ dữ liệu*. Bot huỷ mọi việc đang mở của Muse đó (kể cả việc đang làm), bỏ vai trò + ngữ cảnh đội, giới thiệu lại đội cho chỉ huy. Giữ dữ liệu thì bot nhắn Muse bỏ bối cảnh đội khỏi bộ nhớ dài hạn. Không tách được chỉ huy hay thành viên cuối cùng |
-| `/tiendo` | Chat riêng hoặc nhóm | Xem bảng việc của đội Muse (chế độ có chỉ huy) |
+| `/tiendo` | Chat riêng hoặc nhóm | Xem bảng việc của đội Muse (chế độ có chỉ huy / PM; đội PM kèm số việc đang chạy, Muse rảnh, hàng chờ) |
 | `/ketqua T8` | Chat riêng hoặc nhóm | Xem ngay ảnh/video kết quả của 1 việc trong đội Muse (kể cả khi chưa đạt) |
 | `/allow_on`, `/allow_off` | Chat riêng hoặc nhóm | Bật / tắt việc bot tự bấm **Allow** khi Muse xin quyền (mặc định bật) |
 | `/reset` | Trong topic của profile (hoặc `/reset tên_profile` ở chat riêng) | **Xoá vĩnh viễn** toàn bộ dữ liệu Muse của profile và toàn bộ tin trong topic, sau khi bạn bấm nút xác nhận. Xong bot đặt tên agent Muse = tên profile |
 | `/reset` | Ở mục **General** (Muse chỉ huy), hoặc `/reset tên_chỉ_huy` | **Reset cả đội**: chọn 1 mẫu ngữ cảnh (lấy từ dashboard → Đội Muse) hoặc *Giữ ngữ cảnh đang có*, bấm xác nhận. Bot xoá dữ liệu Muse của chỉ huy + mọi thành viên, rồi tự gửi lại ngữ cảnh cho từng Muse và giới thiệu lại đội. Đổi mẫu thì bỏ luôn việc, video mẫu, kịch bản chốt (bộ nhân vật khoá cất vào thư mục lưu trữ). Có nút *Chỉ reset chỉ huy* nếu chỉ cần xoá Muse chỉ huy |
 | `/dang` | Trong topic của profile, `/dang tên_profile`, hoặc ở General / chat riêng (tổng quan mọi profile) | **Đăng bài chủ động**: xem hàng đợi đăng (từng video: TikTok / Fanpage / YouTube ✅ ⏳ ❌, bộ đăng bài của Muse), video lỗi, số bài hôm nay, link vừa đăng; nút 🔄 Làm mới · 🔁 Đăng lại ngay · ⏸ Tạm dừng / ▶️ Tiếp tục · ▶️ Bật AutoPost (khi AutoPost không chạy). Gõ thêm: `thulai` (đưa video trong `failed\` về hàng đợi và đăng lại ngay; đích đã đăng được bỏ qua nhờ chống trùng), `dung` / `tiep` (tạm dừng / tiếp tục profile; không tên profile = tất cả), `drive từ khoá` (tìm video trên Google Drive của profile qua trình duyệt của nó, bấm chọn file thì bot tải về hàng đợi, Muse làm bộ đăng bài rồi AutoPost đăng). Mỗi kết quả đăng (xong / lỗi / bỏ) bot báo vào topic của profile |
-| `/rebrand` | Trong topic của profile, hoặc `/rebrand tên_profile [định hướng]` | **Đổi nhận diện kênh** sau khi bấm xác nhận: tạm tắt Tự động đăng, **xoá mọi video TikTok** của tài khoản trong Bảng đăng bài (không hoàn tác), nhờ Muse làm bộ nhận diện (khối `BRANDKIT <mã>` + ảnh đại diện, ảnh bìa FB, banner YT). Đủ bộ thì `social_post\rebrand.py` tạo Trang Facebook + kênh YouTube mới (Trang / kênh cũ giữ nguyên), đổi tên / tiểu sử / ảnh TikTok (username mới nếu còn trống), gắn vào Bảng đăng bài, bật lại Tự động đăng. Lỗi giữa chừng: chạy lại lệnh bot báo, bước đã xong không làm lại. TikTok chỉ cho đổi tên 7 ngày/lần, username 30 ngày/lần |
+| `/rebrand` | Trong topic của profile, hoặc `/rebrand tên_profile [định hướng]` | **Đổi nhận diện kênh** sau khi bấm xác nhận: tạm tắt Tự động đăng, **xoá mọi video TikTok** của tài khoản trong Bảng đăng bài (không hoàn tác), nhờ Muse làm bộ nhận diện (khối `BRANDKIT <mã>` + ảnh đại diện, ảnh bìa FB, banner YT). Đủ bộ thì `social_post\rebrand.py` tạo Trang Facebook + kênh YouTube mới (Trang / kênh cũ giữ nguyên), đổi tên / tiểu sử / ảnh TikTok (username mới nếu còn trống), gắn vào Bảng đăng bài, bật lại Tự động đăng. Lỗi giữa chừng: chạy lại lệnh bot báo, bước đã xong không làm lại; Tự động đăng vẫn tắt nên tin báo lỗi / dừng có nút **▶️ Bật lại Tự động đăng** (theo các ô tick trước rebrand). Trong lúc tắt tạm (rebrand đang chạy hoặc lỗi chưa quá 3 ngày, thử chủ đề đang reset / làm nhận diện) bot vẫn coi profile là đang tự động đăng khi gửi quy tắc cho Muse (bộ đăng bài, gửi link) và khi nhận link video, để Muse không đổi cách làm. Profile đang **thử chủ đề** thì `/rebrand` bị từ chối (đợt thử tự đổi nhận diện). TikTok chỉ cho đổi tên 7 ngày/lần, username 30 ngày/lần |
+| `/tuongtac` | Ở đâu cũng được | **Tương tác chéo**: `/tuongtac tatca` (nút **Tất cả profile**) = mỗi bài AutoPost vừa đăng (TikTok, Facebook reel, YouTube; kể cả bài đăng sang kênh của profile khác) được **mọi profile còn lại** trong FoxProfile (trừ profile giữ kênh) vào **thích + bình luận** bằng tài khoản của chính nó, mặc định **chỉ bài trên TikTok** (`/tuongtac tatca tiktok youtube` để chọn nền tảng); hoặc `/tuongtac Muse9` chỉ bài của 1 profile. Bình luận: bot hỏi Muse của profile đó đúng 1 câu (kèm link bài), **1 lần cho mỗi video** (các nền tảng của cùng video dùng chung câu trả lời) *"Bạn thấy bài đăng này thế nào? Cho tôi nhận xét ngắn 1-2 dòng luôn nhé"* rồi đăng nguyên câu trả lời; Muse không trả lời trong 15 phút, bận quá 30 phút, gửi lỗi hoặc profile không có topic thì **chỉ thích**. Mỗi profile vào lần lượt từng bài (nghỉ 1–3 phút), tối đa 4 profile cùng lúc. `/tuongtac tatca thich chiase` chọn việc (chia sẻ: TikTok = Đăng lại, Facebook = Chia sẻ ngay, YouTube = Sao chép link), `/tuongtac link URL` tương tác ngay 1 bài bất kỳ, `/tuongtac tat` tắt; gõ trống = trạng thái + các đợt gần đây. Kết quả từng đợt báo vào topic của profile có video. Bài ảnh trên Facebook chưa hỗ trợ. Script: `social_post\engage.py` |
+| `/thongke` | Ở đâu cũng được | **Báo cáo hiệu quả kênh**: bot **tự gửi lúc 8h và 20h (GMT+7)** vào chat riêng của chủ bot (bot tắt đúng giờ thì bật lại trong 3 giờ vẫn gửi bù). Mỗi profile có kênh trong Bảng đăng bài: người theo dõi, **10 bài gần nhất mỗi kênh** (👁 xem, ❤️ thích, 💬 bình luận, ↗️ chia sẻ, tăng bao nhiêu từ lần đo trước, 🆕 bài mới) và **nhận xét**: nền tảng kéo view tốt nhất, bài nhiều view nhất / đang lên, bài đăng >6 giờ vẫn 0 view, tỷ lệ tương tác, video TikTok **mất caption** (mô tả chỉ là tên file). Tin đầu là bảng tổng mọi profile + top bài. `/thongke` chạy ngay mọi profile, `/thongke Muse8` 1 profile (~1–2 phút / profile). Số liệu đọc trên TikTok Studio, YouTube Studio (tab Video + Shorts, lượt xem 28 ngày), Meta Business Suite; profile đang đăng bài thì chờ tối đa 20 phút. Lịch sử đo: `social_post\data\stats\<profile>.jsonl`. Script: `social_post\stats.py`, `social_post\stats_report.py` |
 | `/kenhmoi` | Ở đâu cũng được | **Lịch tạo kênh mới định kỳ** cho mọi profile FoxProfile (hoặc các profile đã `chon`): mỗi đợt bot nhờ Muse của từng profile làm bộ nhận diện mới (như `/rebrand`, tên / handle phải khác các kênh đã tạo), đủ bộ thì `social_post\rebrand.py --daily` tạo **Trang Facebook + kênh YouTube mới**. Không tắt Tự động đăng, không đụng TikTok / Bảng đăng bài: kênh đang đăng giữ nguyên. Đợt sau = đợt trước **+24h30ph** (giờ chạy tự dịch 30 phút mỗi ngày: 08:00 → 08:30 → 09:00...). `bat [HH:MM]` (bỏ giờ = chạy ngay), `tat`, `ngay` (chạy 1 đợt ngay, nhịp tính lại từ bây giờ), `chon Muse8 Muse9` / `chon tatca`, `huong <định hướng>` (`-` để xoá); gõ trống = trạng thái. Profile chưa có topic hoặc đang rebrand / tạo kênh dở thì bỏ qua đợt đó. Kết quả từng đợt ghi vào `social_post\data\channels\<profile>.daily.json`, cấu hình kênh trong thư mục bộ nhận diện `Videos\downloads\channels\<profile>\<mã>\channels.json` |
 
-Chỉ chủ bot dùng được `/setup`, `/gan`, `/kiemtra`, `/allow_on`, `/allow_off`, `/reset`, `/tach`, `/rebrand`, `/kenhmoi`, `/dang`. Mọi người trong nhóm đều nhắn được cho Muse
+Chỉ chủ bot dùng được `/setup`, `/gan`, `/kiemtra`, `/allow_on`, `/allow_off`, `/reset`, `/tach`, `/rebrand`, `/kenhmoi`, `/dang`, `/tuongtac`, `/thongke`. Mọi người trong nhóm đều nhắn được cho Muse
 trong các topic, nên **chỉ thêm người bạn tin tưởng** vào nhóm.
 
 ## Nhiều đội Muse, mỗi đội 1 nhóm Telegram
@@ -229,6 +257,12 @@ chỉ huy chấm. Gõ `/tiendo` để xem bảng việc.
   lại. Làm lại quá số lần tối đa mà vẫn chưa đạt: bot dừng việc và báo bạn.
 - **Giao cả đội 1 lệnh:** `[[giao: Muse2, Muse3 | ...]]` hoặc `[[giao: cả đội | ...]]` tạo mỗi Muse 1 mã việc, mỗi
   Muse tự dùng bộ nhân vật của mình.
+- **Quy chuẩn video phần đội** (`video_standard.TEAM_*`, gắn vào lời giao mỗi việc video và luật chấm của chỉ huy;
+  đi trước quy chuẩn chung khi khác nhau): việc đội **phải đính kèm file video** (bot cần file để đo và cắt khung hình
+  cho chỉ huy chấm) kèm `Link tải:` và `TRANG:` ghi mã việc; **không** tự cắt video nặng thành phần chồng 5 giây
+  (nén lại; chia đoạn chỉ theo chỉ huy, các đoạn không lặp giây nào vì bot nối thẳng); chỉ đoạn 1 có cover; khung hình
+  theo ngữ cảnh đội (vd 1080x1920), không tự đổi sang 4K. Chỉ huy chấm thêm: cover, khung trống, tiếng sạch, giọng
+  đồng nhất, phụ đề; thiếu 1 mục thì tối đa 7/10.
 - **Video từng cái một:** chỉ huy giao `[[giao: Muse3 | mô tả | 5 video]]` thì Muse làm và nộp đúng 1 video, chỉ huy
   chấm đạt bot mới cho làm video tiếp.
 - **Video dài chia đoạn:** `[[giao: Muse3 | mô tả | 4 đoạn]]` — Muse nộp từng đoạn; đoạn sau bot gửi kèm khung hình
@@ -262,6 +296,30 @@ chỉ huy chấm. Gõ `/tiendo` để xem bảng việc.
   thì bộ chung mới nhất của đội.
 
 Muốn dừng ngay: đổi về **Độc lập** trên dashboard.
+
+## Đội Muse: 1 Muse làm PM giao việc
+
+Giống chế độ chỉ huy, nhưng cả đội dùng chung 1 bộ skill và **mỗi Muse chỉ nhận 1 việc tại 1 thời điểm**:
+
+1. Dashboard FoxProfile → **Đội Muse** → chọn **PM giao việc**, chọn **Muse PM**, tick các Muse thành viên.
+2. Ở **Bộ skill của đội (.zip)** bấm **Chọn file .zip** (vd thư mục skill có `SKILL.md`, nén thành .zip, tối đa
+   25 MB). App desktop: dán đường dẫn đầy đủ tới file .zip.
+3. **Lưu** (có hỏi xác nhận): bot **xoá dữ liệu Muse của PM + cả đội**, gửi lại ngữ cảnh (nếu có), rồi gửi file .zip
+   cho từng Muse (cả PM) kèm lời dặn giải nén và cài skill. Muse cài xong mới nhận việc. Đổi sang file .zip khác thì
+   cả đội được xoá và cài lại; lưu lại mà không đổi file thì không xoá gì.
+
+Khi chạy:
+
+- Nhắn dự án vào **General**. PM chia việc và giao cho Muse **rảnh**: `[[giao: Muse3 | ...]]`. Muse đang có việc (chờ
+  gửi, đang làm, chờ PM chấm) thì bot **không giao** và báo lại PM.
+- `[[giao: rảnh | ...]]`: bot tự chọn Muse rảnh; không ai rảnh thì việc vào **hàng chờ** và bot tự giao khi có Muse
+  rảnh. PM có thể xếp trước nhiều việc vào hàng chờ.
+- Muse làm xong phải báo lại (`[[xong: T5]]` + tóm tắt). Bot chuyển cho PM chấm như chế độ chỉ huy. Việc đạt (hoặc bị
+  dừng) thì Muse rảnh.
+- PM luôn biết **bao nhiêu việc đang chạy, bao nhiêu Muse rảnh, hàng chờ còn gì**: bot gửi "tình trạng đội" kèm mỗi
+  báo cáo, khi có Muse vừa rảnh, và khi PM ghi `[[tinhtrang: đội]]`. Bạn xem bằng `/tiendo`.
+- Cài skill vào Muse là gửi file .zip vào khung chat. Nếu Muse không nhận được file, bot báo ở General và thử lại sau
+  10 phút.
 
 ## Cập nhật phiên bản mới
 
@@ -370,24 +428,92 @@ Muse2tele\
      **kênh YouTube**; Bảng đăng bài ghi Page ID (asset_id trong link Business Suite), @TikTok, @kênh YouTube.
      Mở profile và đăng nhập Facebook / TikTok / Google trong trình duyệt của profile đó.
   2. `start_all.bat` mở thêm cửa sổ **Muse2tele_AutoPost** (hoặc chạy `start_autopost.bat`). Nó tạo thư mục
-     `Videos\downloads\social_queue\<tên profile>\` cho mỗi profile đã tick.
+     `Videos\downloads\social_queue\<tên profile>\` cho mỗi profile đã tick (đổi chỗ bằng `SOCIAL_QUEUE_DIR` trong
+     `.env`, vd `E:\Videos\social_queue`; thư mục đó và `social_hold` cạnh nó phải có trong `FOXPROFILE_UPLOAD_DIRS`).
+     Đăng xong: video và ảnh bị xoá, trong `done\` chỉ giữ file rỗng 0 byte cùng tên + bộ đăng bài (để chống đăng
+     trùng và xoá bài cũ); đăng lỗi thì video giữ nguyên trong `failed\`.
   3. Bỏ file vào thư mục đó: video → TikTok + fanpage + YouTube, ảnh → fanpage. Caption lấy từ file `.txt` cùng tên
      (vd `clip1.mp4` + `clip1.txt`), không có thì dùng tên file. `pages.txt` (mỗi dòng 1 tên Trang) để chỉ đăng lên
      một số Trang; không có thì đăng lên mọi Trang tài khoản quản lý. YouTube: dòng đầu caption = tiêu đề, phần còn
      lại = mô tả; ảnh `clip1.cover1.jpg` .. `clip1.cover3.jpg` cạnh video = thumbnail (2-3 ảnh: Thử nghiệm A/B), cần
      kênh đã xác minh số điện thoại (Studio → Cài đặt → Kênh → Điều kiện sử dụng tính năng → bậc trung).
+  - **Duyệt đăng sau bộ đăng bài (từ 2026-11-15):** link video Muse gửi → bot **tự tải** vào hàng đợi (từng link
+     một; trình duyệt profile đang bận thì đợi, tải lỗi có nút 🔄 Tải lại) và ghi `clip1.review.json` cạnh video:
+     AutoPost KHÔNG đăng video còn file này. Chỉ khi bộ đăng bài **ĐỦ** (tiêu đề, mô tả, hashtag, caption từng nền
+     tảng sẽ đăng, 3 cover; thiếu thì không gửi thẻ mà bot nhờ Muse bổ sung đúng phần thiếu) → **thẻ duyệt** trong
+     topic: album 3 cover + tiêu đề / caption / hashtag + **link video** (link Drive / link Muse gửi; link
+     `l.meta.ai/?u=...` được gỡ ra link thật; video không có link mới gửi file ≤ 49 MB), 4 nút: **🔁 Làm lại video**
+     (video sang `lam_lai\`, giữ bộ đăng bài cho video mới đầu tiên Muse gửi trong 3 ngày, state `kit_carry`),
+     **📝 Làm lại post kit** (giữ video, Muse làm bộ mới), **♻️ Làm lại tất**, **✅ Duyệt đăng** (xoá
+     `clip1.review.json`, AutoPost đăng theo lịch). Muse gửi lại link cũ đang xử lý / đã yêu cầu làm lại: bỏ qua.
+     Video của đội có chỉ huy (chỉ huy chấm đạt) không qua thẻ duyệt. Đoạn dưới mô tả luồng cũ (thẻ cũ vẫn bấm được).
+  - **Bảng đăng bài (từ 2026-11-19):** 3 tab. Tab 1 mỗi profile 1 dòng, chọn kênh Fanpage / TikTok / YouTube từ mọi
+     kênh mà tài khoản của profile bất kỳ quản lý, hoặc nhập tay; kênh luôn đăng bằng trình duyệt của profile có tài
+     khoản quản lý nó; dưới mỗi kênh là tag chủ đề của kênh đó (× gỡ, + thêm). Tab 2 chỉ còn ô "Không qua proxy".
+     Tab 3 **Hiệu quả kênh**: mọi kênh (cả kênh chưa có trong bảng) với người theo dõi, lượt xem bài gần đây (kèm
+     tăng / giảm so với ~1 ngày trước), bài nhiều view nhất, lượt xem 28 ngày (YouTube), tag và nút **Rebrand**.
+     Nút Phóng to / Toàn màn hình chỉ phóng hộp thoại, không đổi cửa sổ FoxProfile. Không cần Đội Muse.
+  - **Chủ đề / tag theo từng kênh (từ 2026-11-19):** Muse ghi `"topic"` trong khối POSTKIT (bot nhắc các chủ đề đã dùng
+     để Muse ghi đúng y hệt). Video chủ đề T đăng lên MỌI kênh mang tag T (trên nền tảng profile tick Tự động đăng).
+     Chưa kênh nào có tag T → bot hỏi trong topic của profile: bật / tắt từng kênh, **💾 Lưu** (gắn tag vào các kênh đó)
+     hoặc **🚫 Không đăng** (`topics_off` của profile đó, video sang `khong_dang\`). Chưa trả lời thì AutoPost chờ.
+     Profile đang thử chủ đề: bot tự gắn tag vào kênh mặc định, chỉ báo. Gỡ tag khỏi mọi kênh thì video sau bot hỏi lại.
+     Video không có chủ đề đăng theo kênh chọn ở tab 1 như cũ. Dữ liệu: `post_map.json` → `channel_topics`
+     (`"fanpage:<id>"` / `"tiktok:<handle>"` / `"youtube:<handle>"` → [chủ đề]), `topic_labels`, `topics_off`.
+  - **Rebrand 1 kênh (tab Hiệu quả kênh):** hỏi **chủ đề kênh mới** (trống = nhận diện chung nhất, không gắn 1 chủ đề).
+     Bấm là kênh **rời Bảng đăng bài ngay** (không Muse nào đăng tới, mất tag) rồi bot xoá bài, nhờ Muse làm nhận diện,
+     áp vào kênh; có chủ đề thì xong gắn tag đó vào kênh. **Map lại kênh** ở tab 1 khi muốn đăng tiếp. Kênh YouTube phụ
+     của 1 tài khoản Google rebrand đúng kênh đó (`rebrand.py --yt-handle`).
+  - **Quét kênh hằng ngày 5h (GMT+7, bot):** lần lượt từng profile `check_accounts.py --no-fill` (tìm Trang / TikTok /
+     kênh YouTube mới, không tự điền bảng) rồi `stats.py --all-known` (số liệu mọi kênh, cả kênh chưa có trong bảng);
+     báo chủ kênh mới tìm thấy. Bot tắt đúng giờ thì bật lại trong 6 giờ vẫn quét bù; trạng thái
+     `social_post\data\channel_scan.json`. Báo cáo hiệu quả 8h / 20h vẫn như cũ.
+  - **Nhịp đăng:** ngoài `max_per_day` / `hours` của Bảng đăng bài, AutoPost cách ít nhất `AUTO_POST_MIN_GAP_MIN`
+     phút (mặc định 90, 0 = tắt) giữa 2 bài của 1 profile trên cùng nền tảng.
+  - **Duyệt video của Muse (nút Đăng / Từ chối, trước 2026-11-15):** chỉ huy đội Muse không quản lý việc đăng nữa. Profile đã tick Tự
+     động đăng thì mặc định Muse của profile **không đính kèm video vào chat** mà gửi đúng 1 link mỗi video: link
+     Google Drive nếu Muse đã kết nối Drive, chưa thì link tải tạm (bot lưu quy tắc này vào bộ nhớ dài hạn của Muse,
+     state `link_rule` = `p1`). Muốn Muse đính kèm video như cũ: sửa profile → tick **Muse đính kèm video vào chat**.
+     Mỗi link video Muse gửi (kể cả khi bạn hay bot nhờ gửi lại link) hiện trong topic kèm nút **✅ Đăng** /
+     **❌ Từ chối**. Đăng = đã duyệt: bot tải video (Drive: qua trình duyệt của profile; link tạm: tải thẳng hoặc qua
+     trang Muse) vào hàng đợi của profile, Muse làm bộ đăng bài rồi AutoPost đăng; tải lỗi thì nút hiện lại để thử lại.
+     Từ chối: bot nhờ Muse làm lại bản mới và gửi link mới (thẻ duyệt mới). State `post_reviews`.
   - **Bộ đăng bài do Muse làm (bắt buộc với video):** video chưa có `clip1.post.json` thì AutoPost CHƯA đăng mà ghi
      `clip1.kit_request.json`; bot nhờ Muse (Muse đã làm video nếu là video đội, không thì Muse của profile) làm bộ
      đăng bài, gửi kèm 5 khung hình trích từ video: tiêu đề + 3 tiêu đề thử nghiệm, mô tả, hashtag, caption TikTok,
      nội dung Facebook (khối `POSTKIT <mã>` + JSON) và 3 cover `<mã>-a/b/c.jpg`. Bot lưu thành `clip1.post.json` +
      `clip1.cover1..3.jpg` rồi AutoPost đăng: YouTube = tiêu đề + mô tả + hashtag + thử nghiệm 3 cover, TikTok / Facebook
-     = caption riêng. Có bộ đăng bài mà thiếu cover thì chờ thêm 60 phút. Quá 3 giờ Muse chưa làm thì nhờ lại (tối đa
-     2 lần). Tắt: `AUTO_POST_REQUIRE_KIT=0` trong `.env`. Định dạng: `social_post\post_kit.py`.
+     = caption riêng. Bộ thiếu bất kỳ phần nào (`post_kit.missing`: tiêu đề, mô tả, hashtag, caption TikTok /
+     Facebook nếu đăng lên đó, 3 cover) thì KHÔNG đăng, không gửi thẻ duyệt: Muse đã gửi một phần thì sau 15 phút bot
+     nhờ bổ sung đúng phần thiếu (khối POSTKIT chỉ cần các trường thiếu, bot gộp vào bộ cũ); Muse chưa trả lời gì thì
+     nhờ lại sau 3 giờ; nhờ 4 lần vẫn thiếu thì báo chủ kèm nút **📝 Nhờ Muse bổ sung lại**. Bot đọc được khối POSTKIT
+     bọc markdown, JSON có xuống dòng / dấu phẩy thừa / ngoặc kép cong, mã và JSON tách 2 tin; ảnh cover không đặt tên
+     theo mã thì nhận vào ô cover trống nếu Muse chỉ đang làm 1 bộ. Tắt: `AUTO_POST_REQUIRE_KIT=0` trong `.env`. Định
+     dạng: `social_post\post_kit.py`.
      **Bộ nhớ dài hạn:** Muse nào sẽ được nhờ làm bộ đăng bài (Muse của profile đã tick Tự động đăng và có kênh trong
-     Bảng đăng bài; Muse thợ của đội chỉ huy có đăng video đội) được bot gửi sẵn quy tắc bộ đăng bài (nền tảng, kênh,
+     Bảng đăng bài) được bot gửi sẵn quy tắc bộ đăng bài (nền tảng, kênh,
      quy cách 3 cover, định dạng `POSTKIT`) vào bộ nhớ dài hạn khi Muse rảnh; mỗi yêu cầu sau đó chỉ cần nhắc ngắn. Đổi
      tick / kênh thì gửi lại, reset Muse thì gửi lại, bỏ hết tick thì nhắn Muse bỏ quy tắc. Trạng thái: state
      `postkit_rule`.
+  - **Quy tắc đặt tên video theo tiêu đề (chống đăng 1 video 2 lần, từ 2026-11-19):** bot gửi vào bộ nhớ dài hạn
+     của MỌI Muse (khi Muse rảnh; reset Muse / đổi `video_names.RULE_VERSION` thì gửi lại; state `name_rule`): tên file
+     = tiêu đề không dấu nối `-` (`long-tam-tap-9-lang-khong-ten.mp4`), mỗi video một tên riêng, **bản sửa giữ tên gốc
+     + `-v2`, `-v3`...** và thay bản cũ. Bot không tin vào trí nhớ của Muse mà kiểm tra theo file thật
+     (`social_post\video_names.py`): link video có tên trùng video đang chờ / đã đăng → không tải, báo chủ và nhờ Muse
+     đổi tên (gợi ý đúng tên `-vN`); trùng phát hiện sau khi tải → file sang `trung_ten\`. Video vào hàng đợi được đổi
+     sang tên chuẩn `<tên>[-vN].mp4`. Bản sửa của video **chưa đăng**: bản cũ sang `thay_the\` (AutoPost cũng tự bỏ bản
+     cũ khi hàng đợi có bản mới hơn). Bản sửa của video **đã đăng**: AutoPost giữ bản sửa trên từng kênh còn bài cũ,
+     ghi `clip-v2.replace.json`; bot báo danh sách bài cũ rồi **tự xoá** (`AUTO_DELETE_OLD_POSTS=0` trong `.env` để
+     tắt) bằng `social_post\delete_post.py` trên trình duyệt profile giữ kênh, mỗi bài tự động 1 lần: TikTok = video
+     đăng đúng giờ lịch sử (mã video chứa giờ đăng) + caption khớp, xoá trong TikTok Studio; YouTube = mã video / tiêu
+     đề khớp trong Studio → Xoá vĩnh viễn; Facebook = dòng Thư viện nội dung đăng đúng giờ (quy đổi múi giờ trình
+     duyệt, reel ở đây không hiện caption; bỏ dòng "Tin"), kiểm tra đúng Trang trước khi xoá như `wipe_posts.py`. Nhiều
+     bài khớp / không thấy / sai tài khoản thì KHÔNG xoá, bot báo. Xoá được → `data\removed_posts.json`, hết bài cũ thì
+     AutoPost đăng bản sửa ngay. Nút: **✅ Đã xoá bài cũ** (xoá tay xong), **🗑 Tự xoá lại**, **🚫 Bỏ bản sửa**. Chạy
+     thử không xoá: `python delete_post.py --profile P --hkey tt:user|fb:<page id>|yt:handle --name <tên> --ver 1
+     --dry-run`. Lịch sử đăng (`posted_history.json`)
+     ghi thêm `name` / `ver` / `url`; cùng tên + cùng bản đã lên kênh thì không đăng lại dù nội dung file khác (bản
+     xuất lại). Lịch sử cũ được gán tên 1 lần khi AutoPost khởi động (khớp dấu vân tay với file trong `done\`).
   4. Đăng xong file chuyển sang `done\`, lỗi 3 lần thì sang `failed\`. Chưa đăng nhập thì 30 phút thử lại.
      Nhật ký: `social_post\logs\auto_post.log`. Thử không bấm Đăng: `python auto_post.py --dry-run`.
   Script lẻ: `fanpage_post.py --profile P --list-pages | --plan jobs.json` (định dạng: `fanpage_jobs.py`; danh sách

@@ -146,14 +146,26 @@ def add_daily(channels_dir: Path, profile: str, row: dict) -> None:
     daily_ledger(channels_dir, profile).write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def prompt(kid: str, profile: str, note: str = "", current: list[str] = (), daily: bool = False) -> str:
+def prompt(kid: str, profile: str, note: str = "", current: list[str] = (), daily: bool = False,
+           trial: bool = False, channel: str = "") -> str:
     """daily: dot tao kenh hang ngay (bot /kenhmoi) -- them 1 Trang FB + 1 kenh YT moi, khong doi TikTok, kenh cu
-    giu nguyen; current = cac kenh da co (ten moi phai khac)."""
+    giu nguyen; current = cac kenh da co (ten moi phai khac). channel: rebrand DUNG 1 kenh nay (nut Rebrand trong
+    Bang dang bai): sua ngay tren kenh, giu bai cu. trial: sua ngay tren moi kenh dang co (/rebrand, thu chu de)."""
     now = "\n".join(f"- {c}" for c in current)
-    if daily:
+    if channel:
+        intro = (f"{MARK} {kid} — Chủ muốn làm MỚI NHẬN DIỆN kênh {channel} (đăng nhập ở profile {profile}). "
+                 "Bot sẽ sửa ngay trên kênh (KHÔNG tạo kênh mới, bài cũ giữ nguyên, kênh vẫn đăng): ảnh đại diện, "
+                 "ảnh bìa / banner, tiểu sử, mô tả, tên và handle / username nếu đổi được (tên Trang Facebook giữ "
+                 "nguyên). Các kênh khác không đổi. Hãy làm đủ bộ bên dưới; bot chỉ dùng phần của kênh này.\n")
+    elif daily:
         intro = (f"{MARK} {kid} — Hôm nay chủ cần thêm 1 Trang Facebook MỚI và 1 kênh YouTube MỚI cho profile "
                  f"{profile} (các kênh đã có giữ nguyên, TikTok không đổi). "
                  + (f"Các kênh đã có (tên, handle mới phải KHÁC hẳn):\n{now}\n" if now else ""))
+    elif trial:
+        intro = (f"{MARK} {kid} — Chủ muốn làm MỚI NHẬN DIỆN các kênh đăng video của bạn (profile {profile}) cho chủ "
+                 "đề / loại video bạn làm. KHÔNG tạo kênh mới, không xoá bài: bot sửa ngay trên các kênh đang có (ảnh đại diện, ảnh bìa, "
+                 "banner, tiểu sử, mô tả; tên YouTube / TikTok nếu được đổi; tên Trang Facebook giữ nguyên). "
+                 + (f"Kênh hiện tại:\n{now}\n" if now else ""))
     else:
         intro = (f"{MARK} {kid} — Chủ muốn REBRAND các kênh đăng video của bạn (profile {profile}): làm kênh mới trên "
                  "YouTube và Facebook, đổi hồ sơ TikTok, xoá các video TikTok cũ. "

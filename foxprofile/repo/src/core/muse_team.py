@@ -12,7 +12,13 @@ profiles  profiles in this team's group (each gets a topic there); null on the d
 mode      "solo": every Muse works on its own in its topic.
           "chief": one Muse (chief) answers in the group's General topic, hands out tasks to the
           other Muses, follows their progress and rates their work. The bot carries the messages.
-chief     profile name of the chief Muse (required in "chief" mode).
+          "pm": one Muse (PM, saved in "chief") hands out tasks the same way, but every member holds
+          up to four tasks at a time (one per kind: image, image edit, video, dub / subtitles), must
+          report when done, and the PM always gets the team status (tasks running, free slots,
+          queue). With a skill .zip (skill_zip), every Muse (PM included) is wiped and installs it
+          when the team is set up; without one the Muses keep their data.
+chief     profile name of the chief / PM Muse (required in "chief" and "pm" mode).
+skill_zip {"name", "sha"}: the skill .zip of "pm" mode, stored as muse_telebot/skill_zips/<sha>.zip.
 task_lang language the chief writes tasks in for the team (code from LANGS, "" = no rule);
           a member with its own language (setup) gets tasks in that language instead.
 approval  "manual": the owner presses Send / Drop in General before each task reaches a Muse.
@@ -61,7 +67,11 @@ DEFAULT_TEAM = "default"
 DEFAULT_TEAM_NAME = "Đội 1"
 MAX_TEAMS = 20
 MAX_TEAM_NAME = 60
-MODES = ("solo", "chief")
+MODES = ("solo", "chief", "pm")
+LED_MODES = ("chief", "pm")  # one Muse leads the team from the General topic
+SKILL_ZIPS = "skill_zips"  # folder next to muse_team.json: <sha>.zip uploaded from the dashboard
+SKILL_ZIP_MAX = 25 * 1024 * 1024
+SKILL_ZIP_SHA_LEN = 16
 APPROVALS = ("manual", "auto")
 POST_MODES = ("off", "ask", "auto")
 MAX_NAME = 100
@@ -209,6 +219,56 @@ def install_skill(raw: object) -> dict:
     return pack
 
 
+def skill_zips_dir() -> Path:
+    return config_file().parent / SKILL_ZIPS
+
+
+def skill_zip_info(raw: object) -> dict[str, object]:
+    """{"name", "sha", "size"} of a stored skill .zip, {} when missing or the file is gone."""
+    if not isinstance(raw, dict):
+        return {}
+    sha = str(raw.get("sha") or "")
+    if not re.fullmatch(r"[0-9a-f]{%d}" % SKILL_ZIP_SHA_LEN, sha):
+        return {}
+    path = skill_zips_dir() / f"{sha}.zip"
+    if not path.is_file():
+        return {}
+    name = " ".join(str(raw.get("name") or "").split())[:120] or "skill.zip"
+    return {"name": name, "sha": sha, "size": path.stat().st_size}
+
+
+def store_skill_zip(data: bytes, name: str) -> dict[str, object]:
+    """Keep a skill .zip for "pm" mode (muse_telebot/skill_zips/<sha>.zip, same content = same file).
+    Returns {"name", "sha", "size"} to pass to save(skill_zip=...)."""
+    import hashlib
+    import io
+    import zipfile
+
+    if not data:
+        raise MuseTeamError("The skill file is empty")
+    if len(data) > SKILL_ZIP_MAX:
+        raise MuseTeamError(f"The skill .zip is larger than {SKILL_ZIP_MAX // 1048576} MB")
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            if not [i for i in z.infolist() if not i.is_dir()]:
+                raise MuseTeamError("The skill .zip has no files")
+    except zipfile.BadZipFile:
+        raise MuseTeamError("Not a .zip file") from None
+    folder = skill_zips_dir()
+    if not folder.parent.is_dir():
+        raise MuseTeamError(f"Muse2Tele bot folder not found: {folder.parent}")
+    folder.mkdir(exist_ok=True)
+    sha = hashlib.sha256(data).hexdigest()[:SKILL_ZIP_SHA_LEN]
+    path = folder / f"{sha}.zip"
+    if not path.is_file():
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_bytes(data)
+        os.replace(tmp, path)
+    clean = " ".join(str(name or "").replace("/", " ").replace("\\", " ").split())[:120] or "skill.zip"
+    logger.info("Skill .zip %s stored (%s, %d bytes)", sha, clean, len(data))
+    return {"name": clean, "sha": sha, "size": len(data)}
+
+
 def remove_skill(skill_id: str) -> None:
     pack = next((p for p in skills() if p["id"] == skill_id), None)
     if not pack:
@@ -272,6 +332,7 @@ class MuseTeam:
     show_failed_media: bool = DEFAULTS["show_failed_media"]
     skill: str = ""
     features: list[str] = field(default_factory=list)
+    skill_zip: dict[str, str] = field(default_factory=dict)  # "pm" mode: {"name", "sha", "size"}
     reset_id: str = ""
     reset_full: bool = False
     reset_targets: list[str] = field(default_factory=list)
@@ -417,7 +478,7 @@ def _summary(t: dict, bot: dict) -> dict:
         "id": t["id"],
         "name": str(t.get("name") or t["id"]),
         "default": bool(t["default"]),
-        "mode": t.get("mode") if t.get("mode") in MODES and chief else "solo",
+        "mode": t.get("mode") if t.get("mode") in LED_MODES and chief else "solo",
         "chief": chief,
         "skill": str(t.get("skill") or ""),
         "profiles": t.get("profiles"),
@@ -464,6 +525,7 @@ def current(team_id: str | None = None) -> MuseTeam:
         show_failed_media=bool(raw.get("show_failed_media", DEFAULTS["show_failed_media"] if VIDEO in feats else True)),
         skill=str(raw.get("skill") or ""),
         features=[f for f in FEATURES if f in feats],
+        skill_zip=skill_zip_info(raw.get("skill_zip")),
         reset_id=reset_id,
         reset_full=bool(raw.get("reset_full")) and bool(reset_id),
         reset_targets=_names(raw.get("reset_targets")) if reset_id else [],
@@ -533,6 +595,7 @@ def save(
     profiles: object = _KEEP,
     skill_id: str | None = None,
     features: list[str] | None = None,
+    skill_zip: dict | None = None,
 ) -> MuseTeam:
     """Check and save the settings of one team (the default team when team_id is empty). The
     chief is kept in "solo" mode too, so switching back to "chief" remembers it. Roles of
@@ -551,7 +614,10 @@ def save(
     team are dropped.
     name: team name; None keeps. profiles: profiles in the team's group (not on the default
     team); left out keeps. skill_id: skill pack id ("" = none); None keeps. features: bot
-    workflows (FEATURES); None keeps, or takes the pack's when skill_id changes."""
+    workflows (FEATURES); None keeps, or takes the pack's when skill_id changes.
+    skill_zip: {"sha"} of a .zip stored by store_skill_zip() ({} = none); None keeps. Optional in
+    "pm" mode; switching to "pm" with a .zip, or to another .zip, wipes the PM and the whole team once
+    (without a .zip nothing is wiped unless reset_data asks for it)."""
     if mode not in MODES:
         raise MuseTeamError(f"mode must be one of {', '.join(MODES)}")
     if approval not in APPROVALS:
@@ -559,7 +625,7 @@ def save(
     chief = (chief or "").strip()
     if len(chief) > MAX_NAME:
         raise MuseTeamError("Chief profile name is too long")
-    if mode == "chief" and not chief:
+    if mode in LED_MODES and not chief:
         raise MuseTeamError("Choose the profile that leads the team")
     clean: dict[str, str] = {}
     for pname, role in (roles or {}).items():
@@ -633,8 +699,15 @@ def save(
         post_mode = str(preset.get("post_mode") or old.post_mode)
     if any(len(str(x).strip()) > MAX_NAME for x in reset_targets or []):
         raise MuseTeamError("Profile name is too long")
+    zip_info = old.skill_zip if skill_zip is None else skill_zip_info(skill_zip)
+    if skill_zip and not zip_info:
+        raise MuseTeamError("Skill .zip not found: upload it again")
+    if mode == "pm" and zip_info and (old.mode != "pm" or zip_info["sha"] != (old.skill_zip or {}).get("sha")):
+        # a skill .zip for a PM team (new team or new file): wipe the PM and every member, then each installs it.
+        # A PM team without a .zip keeps the Muses' data (wipe only when reset_data is ticked).
+        reset_data, reset_targets = True, []
     reset_id, full, targets = old.reset_id, old.reset_full, old.reset_targets
-    if reset_data and mode == "chief":
+    if reset_data and mode in LED_MODES:
         reset_id = str(time.time_ns())
         full, targets = bool(reset_full), _names(reset_targets)
         if old.reset_pending:  # the bot has not run the last wipe yet: this one must cover it too
@@ -661,6 +734,7 @@ def save(
         **values,
         "skill": new_skill,
         "features": [f for f in FEATURES if f in features],
+        "skill_zip": {k: zip_info[k] for k in ("name", "sha")} if zip_info else {},
         "reset_id": reset_id,
         "reset_full": full,
         "reset_targets": targets,
@@ -764,7 +838,7 @@ def detach(profile: str, wipe: bool = False, profiles: list[str] | None = None,
     team; when given, the last member cannot leave (the owner switches to "solo" instead)."""
     name = str(profile or "").strip()
     old = current(team_id)
-    if old.mode != "chief":
+    if old.mode not in LED_MODES:
         raise MuseTeamError("The team has no chief: there is no team to leave")
     if not name or len(name) > MAX_NAME:
         raise MuseTeamError("Choose the Muse to take out of the team")

@@ -8,7 +8,8 @@ Tai khoan TikTok / kenh YouTube tim thay duoc luu vao data/tt_account_<profile>.
 de dashboard goi y (nhu fb_pages_<profile>.json cua Facebook).
 Ket qua ghi vao data\\account_check_<profile>.json (dashboard FoxProfile > Bang dang bai > nut Kiem tra doc file nay).
 O nao cua profile trong post_map.json con trong ma chi co 1 lua chon (1 Trang / tai khoan TikTok / 1 kenh) thi duoc
-dien luon (fill_map), ket qua "filled" liet ke cac muc da dien.
+dien luon (fill_map), ket qua "filled" liet ke cac muc da dien. Kenh chu da bo khoi Bang dang bai (post_map.json
+"removed_channels", FoxProfile ghi khi chu bo kenh) KHONG bao gio duoc dien lai: Bang dang bai la lenh chu.
 
   python check_accounts.py --profile P1
 """
@@ -55,6 +56,8 @@ def status_of(code: int) -> str:
 
 def check_fanpage(profile: str, mapped_ids: list[str]) -> dict:
     code, out = run(["fanpage_post.py", "--profile", profile, "--list-pages"])
+    if code not in (0, EXIT_NOT_LOGGED_IN, *EXIT_FOX):  # loi dieu huong thoang qua (NS_BINDING_ABORTED...): thu lai 1 lan
+        code, out = run(["fanpage_post.py", "--profile", profile, "--list-pages"])
     if code != 0:
         return {"status": status_of(code), "message": last_error(out), "found": [], "missing": mapped_ids}
     try:
@@ -127,23 +130,26 @@ def fill_map(profile: str, result: dict) -> list[str]:
     if not isinstance(profiles, dict):
         profiles = {}
     others = [e for n, e in profiles.items() if n != profile and isinstance(e, dict)]
+    gone = raw.get("removed_channels") if isinstance(raw, dict) and isinstance(raw.get("removed_channels"), dict) else {}
+    removed = {str(c).lower() for c in gone}  # "tiktok:handle": chu da bo kenh nay, khong dien lai
     taken_pages = {str(p.get("id")) for e in others for p in e.get("fanpages") or [] if isinstance(p, dict)}
     taken_tt = {str(e.get("tiktok") or "").lower() for e in others}
-    taken_yt = {str(e.get("youtube") or "").lower() for e in others}
+    taken_yt = {str(k or "").lower() for e in others for k in [e.get("youtube"), *(e.get("youtube_more") or [])]}
     entry = profiles.get(profile) if isinstance(profiles.get(profile), dict) else {}
     entry = {"fanpages": [], "tiktok": "", "youtube": "", "max_per_day": 0, "hours": "", "caption_lang": "", **entry}
     filled = []
 
     fb = result.get("fanpage") or {}
     found = fb.get("found") or []
-    if not entry["fanpages"] and fb.get("status") == "ok" and len(found) == 1 and found[0]["id"] not in taken_pages:
+    if (not entry["fanpages"] and fb.get("status") == "ok" and len(found) == 1 and found[0]["id"] not in taken_pages
+            and f"fanpage:{found[0]['id']}" not in removed):
         entry["fanpages"] = [{"id": found[0]["id"], "name": found[0].get("name", "")}]
         filled.append(f"Fanpage {found[0].get('name') or found[0]['id']}")
 
     tt = result.get("tiktok") or {}
     account = str(tt.get("account") or "").lstrip("@").lower()
     if (not entry["tiktok"] and tt.get("status") in ("ok", "found") and TIKTOK_RE.match(account)
-            and account not in taken_tt):
+            and account not in taken_tt and f"tiktok:{account}" not in removed):
         entry["tiktok"] = account
         filled.append(f"TikTok @{account}")
 
@@ -151,7 +157,7 @@ def fill_map(profile: str, result: dict) -> list[str]:
     channels = yt.get("channels") or []
     handle = unicodedata.normalize("NFC", str(channels[0].get("handle") or "")) if len(channels) == 1 else ""
     if (not entry["youtube"] and yt.get("status") in ("ok", "found") and YOUTUBE_RE.match(handle)
-            and handle.lower() not in taken_yt):
+            and handle.lower() not in taken_yt and f"youtube:{handle.lower()}" not in removed):
         entry["youtube"] = handle
         filled.append(f"YouTube @{handle}")
 
@@ -168,6 +174,8 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description="Kiem tra tai khoan Facebook / TikTok / YouTube cua 1 profile, khong dang gi")
     ap.add_argument("--profile", required=True)
+    ap.add_argument("--no-fill", action="store_true",
+                    help="chi quet kenh tai khoan quan ly, khong dien vao post_map.json (quet hang ngay cua bot)")
     a = ap.parse_args()
     fanpage_jobs.load_env()
     out_file = DATA_DIR / f"account_check_{safe(a.profile)}.json"
@@ -182,7 +190,7 @@ def main() -> None:
         result["fanpage"] = check_fanpage(a.profile, [str(p["id"]) for p in entry.get("fanpages") or []])
         result["tiktok"] = check_tiktok(a.profile, str(entry.get("tiktok") or ""))
         result["youtube"] = check_youtube(a.profile, str(entry.get("youtube") or "").lstrip("@"))
-        result["filled"] = fill_map(a.profile, result)
+        result["filled"] = [] if a.no_fill else fill_map(a.profile, result)
     except Exception as e:  # luon ghi ket qua de dashboard khong cho mai
         result["error"] = f"{type(e).__name__}: {e}"
     DATA_DIR.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,8 @@
-"""Muse2Tele team mode: each Muse alone, or one chief Muse leading the others (muse_team.json)."""
+"""Muse2Tele team mode: each Muse alone, one chief Muse leading the others, or one PM Muse handing
+out one task at a time to members that all run the same skill .zip (muse_team.json)."""
 
 from collections.abc import Callable
+from pathlib import Path
 
 import flet as ft
 
@@ -58,8 +60,23 @@ def open_muse_team_dialog(
                 choice(
                     "chief", get_string("team_mode_chief"), get_string("team_mode_chief_explain")
                 ),
+                choice("pm", get_string("team_mode_pm"), get_string("team_mode_pm_explain")),
             ],
         ),
+    )
+    # Che do PM: duong dan file skill .zip cho ca doi (trong = giu file dang dung)
+    zip_field = ft.TextField(
+        value="",
+        hint_text=get_string("skill_zip_path_hint"),
+        dense=True,
+        **DLG_FIELD_KWARGS,
+    )
+    zip_note = ft.Text(
+        get_string("skill_zip_current", name=cfg.skill_zip["name"], size=f"{int(cfg.skill_zip['size']) // 1024 or 1} KB")
+        if cfg.skill_zip
+        else get_string("skill_zip_none"),
+        size=12,
+        color=COLORS["text_dim"],
     )
     approval_group = ft.RadioGroup(
         value=cfg.approval,
@@ -471,16 +488,21 @@ def open_muse_team_dialog(
             ],
         )
 
+    lead_note = ft.Text(get_string("team_chief_note"), size=12, color=COLORS["text_dim"])
+    lead_section = section(get_string("team_chief_label"), ft.Row(controls=[chief_dropdown]), lead_note)
+    zip_section = section(
+        get_string("skill_zip_label"),
+        ft.Text(get_string("skill_zip_explain"), size=12.5, color=COLORS["text_sub"]),
+        zip_field,
+        zip_note,
+    )
     chief_part = ft.Column(
         spacing=4,
         tight=True,
         horizontal_alignment=ft.CrossAxisAlignment.STRETCH,
         controls=[
-            section(
-                get_string("team_chief_label"),
-                ft.Row(controls=[chief_dropdown]),
-                ft.Text(get_string("team_chief_note"), size=12, color=COLORS["text_dim"]),
-            ),
+            lead_section,
+            zip_section,
             section(get_string("team_approval_label"), approval_group),
             section(
                 get_string("team_task_lang_label"),
@@ -520,7 +542,11 @@ def open_muse_team_dialog(
     )
 
     def sync(_: object = None) -> None:
-        chief_part.visible = mode_group.value == "chief"
+        pm = mode_group.value == "pm"
+        chief_part.visible = mode_group.value in muse_team.LED_MODES
+        zip_section.visible = pm
+        lead_section.controls[0].content.value = get_string("team_pm_label" if pm else "team_chief_label")
+        lead_note.value = get_string("team_pm_note" if pm else "team_chief_note")
         chosen = "" if (post_profile.value or "-") == "-" else post_profile.value
         entry = mapped.get(chosen) or {}
         post_note.visible = bool(chosen) and not (
@@ -611,7 +637,8 @@ def open_muse_team_dialog(
     def on_save(_: ft.ControlEvent) -> None:
         error.visible = False
         mode = mode_group.value or "solo"
-        if mode == "chief" and not chief_dropdown.value:
+        led = mode in muse_team.LED_MODES
+        if led and not chief_dropdown.value:
             error.value = get_string("team_chief_missing")
             error.visible = True
             page.update()
@@ -619,7 +646,7 @@ def open_muse_team_dialog(
         roles = {n: f.value or "" for n, f in role_fields.items()}
         excluded = [n for n, box in member_boxes.items() if not box.value]
         others = [n for n in profile_names if n != chief_dropdown.value]
-        if mode == "chief" and others and all(n in excluded for n in others):
+        if led and others and all(n in excluded for n in others):
             error.value = get_string("team_no_members")
             error.visible = True
             page.update()
@@ -633,7 +660,7 @@ def open_muse_team_dialog(
             except ValueError:
                 value = None
             if value is None or not lo <= value <= hi:
-                if mode != "chief":
+                if not led:
                     continue
                 error.value = get_string(
                     "team_number_error", label=get_string(label), lo=lo, hi=hi
@@ -654,9 +681,37 @@ def open_muse_team_dialog(
                 return
         params["one_video"] = bool(one_video_box.value)
         params["show_failed_media"] = bool(show_failed_box.value)
-        wipe = mode == "chief" and bool(reset_box.value)
+        zip_info: dict | None = None
+        if mode == "pm":
+            path = (zip_field.value or "").strip().strip('"')
+            try:
+                zip_info = (
+                    muse_team.store_skill_zip(Path(path).read_bytes(), Path(path).name)
+                    if path
+                    else cfg.skill_zip
+                )
+            except (OSError, muse_team.MuseTeamError) as e:
+                error.value = str(e)
+                error.visible = True
+                page.update()
+                return
+        # doi PM co file .zip (moi / doi file): xoa du lieu PM + ca doi roi bot cai skill cho tung Muse;
+        # doi PM khong co .zip: giu du lieu Muse (chi xoa khi tick "Xoa du lieu Muse")
+        pm_setup = bool(zip_info) and (
+            cfg.mode != "pm" or zip_info["sha"] != (cfg.skill_zip or {}).get("sha")
+        )
+        wipe = not pm_setup and led and bool(reset_box.value)
         targets, full = reset_plan()
-        if wipe:
+        if pm_setup:
+            names = ", ".join([chief_dropdown.value or ""] + [n for n in others if member_boxes[n].value])
+            if confirmed["names"] != names:  # bam Luu lan 1: hien canh bao, lan 2 moi luu
+                confirmed["names"] = names
+                reset_warning.value = get_string("team_pm_reset_confirm", names=names, zip=zip_info["name"])
+                reset_warning.visible = True
+                save_button.content = get_string("team_reset_go")
+                page.update()
+                return
+        elif wipe:
             team = targets or [chief_dropdown.value or ""] + [
                 n for n in others if member_boxes[n].value
             ]
@@ -685,13 +740,14 @@ def open_muse_team_dialog(
                 "" if (post_profile.value or "-") == "-" else post_profile.value,
                 targets if wipe else None,
                 wipe and full,
+                skill_zip={"name": zip_info["name"], "sha": zip_info["sha"]} if zip_info else None,
             )
         except muse_team.MuseTeamError as e:
             error.value = str(e)
             error.visible = True
             page.update()
             return
-        done = get_string("team_saved_reset" if wipe else "team_saved")
+        done = get_string("team_saved_pm" if pm_setup else "team_saved_reset" if wipe else "team_saved")
         log(done)
         page.pop_dialog()
         page.show_dialog(ft.SnackBar(ft.Text(done)))
