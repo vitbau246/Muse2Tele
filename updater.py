@@ -121,15 +121,73 @@ def installed_file(root: Path) -> Path:
     return root / ".update" / "installed.json"
 
 
+def git_dir_head(root: Path) -> str | None:
+    """Commit dang checkout, doc thang thu muc .git (ban git clone tren may khong co lenh git)."""
+    git = root / ".git"
+    try:
+        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+        if not head.startswith("ref:"):
+            return head if len(head) == 40 else None
+        ref = head[4:].strip()
+        loose = git / ref
+        if loose.is_file():
+            return loose.read_text(encoding="utf-8").strip() or None
+        for line in (git / "packed-refs").read_text(encoding="utf-8").splitlines():
+            if line.endswith(" " + ref):
+                return line.split()[0]
+    except OSError:
+        pass
+    return None
+
+
 def local_info(root: Path) -> dict:
     if is_git(root):
         return {"mode": "git", "sha": _git(root, "rev-parse", "HEAD"),
                 "branch": _git(root, "rev-parse", "--abbrev-ref", "HEAD")}
     try:
         data = json.loads(installed_file(root).read_text(encoding="utf-8"))
-        return {"mode": "zip", "sha": data.get("sha"), "installed_at": data.get("installed_at")}
-    except (OSError, ValueError):
-        return {"mode": "zip", "sha": None}
+        if data.get("sha"):
+            return {"mode": "zip", "sha": data["sha"], "installed_at": data.get("installed_at")}
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"mode": "zip", "sha": git_dir_head(root) if (root / ".git").is_dir() else None}
+
+
+def git_blob_sha(data: bytes) -> str:
+    """Ma blob git cua noi dung file (bang ma GitHub tra trong cay file cua commit)."""
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def remote_files(sha: str) -> dict[str, str] | None:
+    """{duong dan: ma blob} cac file code (khong tinh file du lieu duoc bao ve) cua commit sha tren GitHub."""
+    data = json.loads(_get(f"{API}/git/trees/{sha}?recursive=1", timeout=60))
+    if data.get("truncated"):
+        return None
+    return {e["path"]: e["sha"] for e in data.get("tree", [])
+            if e.get("type") == "blob" and e.get("mode") != "120000" and not protected(e["path"])}
+
+
+def adopt_if_same(root: Path, remote: dict) -> bool:
+    """Ban ZIP chua biet commit (vua tai ve, chua cap nhat lan nao): moi file code trung voi commit moi nhat tren
+    GitHub -> ghi nhan commit do vao .update/installed.json (+ manifest cho lan cap nhat sau) va tra True."""
+    files = remote_files(remote["sha"])
+    if not files:
+        return False
+    for rel, blob in files.items():
+        p = root / rel
+        try:
+            if git_blob_sha(p.read_bytes()) != blob:
+                return False
+        except OSError:
+            return False
+    d = root / ".update"
+    d.mkdir(exist_ok=True)
+    installed_file(root).write_text(json.dumps(
+        {"sha": remote["sha"], "installed_at": datetime.now().isoformat(timespec="seconds"), "mode": "zip",
+         "adopted": True}, indent=2), encoding="utf-8")
+    if not (d / "manifest.json").exists():
+        (d / "manifest.json").write_text(json.dumps(sorted(files), indent=0), encoding="utf-8")
+    return True
 
 
 def check(root: Path) -> dict:
@@ -152,11 +210,19 @@ def check(root: Path) -> dict:
                     return out
             except RuntimeError as e:
                 out["note"] = str(e)
+        elif not local["sha"]:
+            try:
+                if adopt_if_same(root, remote):
+                    out["local_sha"] = remote["sha"]
+                    return out
+            except (urllib.error.URLError, OSError, ValueError, KeyError) as e:
+                out["note"] = f"Không so được file với GitHub: {e}"
         out["available"] = True
         if local["sha"]:
             out["changes"] = changes_between(local["sha"], remote["sha"])
         else:
-            out["note"] = "Chưa biết bản đang cài (bản tải ZIP): cập nhật 1 lần để đồng bộ."
+            out.setdefault("note", "Chưa biết bản đang cài (bản tải ZIP, file code khác bản mới nhất): "
+                                   "cập nhật 1 lần để đồng bộ.")
     except (urllib.error.URLError, OSError, ValueError, KeyError, RuntimeError) as e:
         out["error"] = f"Không kiểm tra được phiên bản mới: {e}"
     return out

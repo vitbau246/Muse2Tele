@@ -330,7 +330,7 @@ Khi chạy:
   đang chạy lúc trước.
 - **Dữ liệu giữ nguyên:** `.env`, `foxprofile\data\` (profile, cookie, đăng nhập, fingerprint), `Videos\`,
   `social_post\data\`, trạng thái bot. File code bạn đã sửa tay được sao lưu ở `.update\backup\` trước khi thay.
-- Bản tải ZIP: lần đầu dashboard luôn báo có bản mới (chưa biết bản đang cài), cập nhật 1 lần là đồng bộ.
+- Bản tải ZIP: lần kiểm tra đầu so từng file code với bản mới nhất trên GitHub; trùng hết thì ghi nhận luôn, không báo cập nhật. Có file khác (bản cũ / đã sửa tay) thì báo có bản mới, cập nhật 1 lần là đồng bộ.
   Bản `git clone`: cập nhật bằng `git pull` tự động; có file sửa chưa commit thì từ chối để không mất thay đổi.
 - Nhật ký: `.update\update.log`. Chạy tay: `python updater.py check` / `python updater.py apply`.
 
