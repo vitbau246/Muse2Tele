@@ -12,8 +12,19 @@ muse_telebot/muse_users.db
 muse_telebot/muse_sync.json
 muse_telebot/muse_telebot_state.json
 muse_telebot/muse_team.json
+muse_telebot/studio.json
+muse_telebot/channel_quota.json
+# Nguoi dung dich vu (goi, han muc, lich su chat, thanh toan) + cai dat dich vu cua may nay
+muse_telebot/khach_users.json
+muse_telebot/khach_users.bak
+muse_telebot/khach_users.tmp
+muse_telebot/khach_config.json
+muse_telebot/khach_posts.json
+muse_telebot/tai_cookies.txt
 # Skill pack chu bot tu cai (dashboard -> Doi Muse -> Cai skill tu file)
 muse_telebot/skills/
+# File skill .zip cua doi che do PM (dashboard -> Doi Muse -> PM giao viec)
+muse_telebot/skill_zips/
 *.db
 *.sqlite
 *.sqlite3
@@ -39,3 +50,15 @@ social_post/logs/
 .update/
 # Anh chup loi khi debug script dang bai
 social_post/error_*.png
+muse_telebot/topic_trials.json
+muse_telebot/topic_trials_state.json
+muse_telebot/topic_trials_state.tmp
+muse_telebot/khach_logs/
+muse_telebot/khach_i18n.json
+muse_telebot/khach_i18n.tmp
+muse_telebot/channel_plans.json
+muse_telebot/channel_plans_state.json
+muse_telebot/channel_plans_state.tmp
+muse_telebot/browser_keeper.json
+muse_telebot/kho_phim.json
+muse_telebot/kho_phim.json.tmp

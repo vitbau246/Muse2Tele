@@ -19,6 +19,7 @@ import json
 import re
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 from fox_common import (
@@ -69,18 +70,103 @@ def build_caption(file: str, text: str | None = None) -> str:
     return Path(file).stem + "\n" + "\n".join(HASHTAGS) + "\n"
 
 
+PREVIEW_JS = """() => { const p = document.querySelector('[data-e2e="mobile_preview_container"]');
+    return p ? p.innerText : null; }"""
+
+
+def _squash(s: str) -> str:
+    return unicodedata.normalize("NFC", re.sub(r"\s+", " ", s or "")).strip()
+
+
+def caption_ok(fb, caption: str) -> bool:
+    """O mo ta dung TRON caption (bat ca chu bi rot) VA ban xem truoc dien thoai da doi theo. Ban xem truoc doc trang
+    thai that cua trinh soan thao (Draft.js) -- chinh la noi dung TikTok se dang; o mo ta chi la DOM."""
+    if _squash(fb.text_of(CAPTION_EDITOR)) != _squash(caption):
+        return False
+    preview = eval_retry(fb, PREVIEW_JS)
+    return preview is None or _squash(caption)[:20] in _squash(preview)  # khong co ban xem truoc: tin o mo ta
+
+
+def type_caption(fb, caption: str) -> None:
+    """Xoa o mo ta roi GO PHIM that. Tu 12/11/2026 TikTok bo qua noi dung dien bang fill (type_into): o mo ta hien
+    caption nhung trang thai Draft.js van la ten file -> video dang ra chi co ten file (Muse8, Muse9). Go phim thi
+    trang thai cap nhat (kiem chung 13/11 tren Muse8 qua ban xem truoc).
+    Ky tu co dau o vi tri thu 2 cua 1 dong bi Draft.js bo ('Dòng' -> 'Dng', 'Đò' -> 'òĐ'; cho lau hon cung khong
+    do) -> moi dong go " " + 2 ky tu dau, xoa dau cach (Home, Delete: dong con ngan, chua xuong dong hien thi),
+    roi go phan con lai."""
+    fb.click(CAPTION_EDITOR)
+    fb.press("Control+A")
+    fb.press("Backspace")
+    time.sleep(0.5)
+    lines = caption.strip().split("\n")
+    for i, line in enumerate(lines):
+        if line:
+            fb.keyboard_type(" " + line[:2])
+            fb.press("Home")
+            fb.press("Delete")
+            fb.press("End")
+            if line[2:]:
+                fb.keyboard_type(line[2:])
+        # Dong goi y hashtag / mention (dau cach): Enter se chon goi y thay vi xuong dong, va o cuoi caption hop goi
+        # y de len nut / o khac
+        if re.search(r"[#@]\S+$", line):
+            fb.keyboard_type(" ")
+        if i < len(lines) - 1:
+            fb.press("Enter")
+
+
+SELECT_ALL_JS = """(sel) => { const e = document.querySelector(sel); if (!e) return false;
+    e.focus(); const r = document.createRange(); r.selectNodeContents(e);
+    const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); return true; }"""
+INSERT_JS = "(t) => document.execCommand('insertText', false, t)"
+
+
+def _call(fb, fn: str, *args):
+    return eval_retry(fb, f"() => ({fn})({', '.join(json.dumps(a, ensure_ascii=False) for a in args)})")
+
+
+def insert_caption(fb, caption: str) -> str:
+    """Chen caption 1 DONG bang execCommand('insertText'): Draft.js nhan qua su kien input, 1 lan cap nhat trang
+    thai, khong qua ban phim.
+    Vi sao khong go phim: keyboard.type khong nghi giua cac phim lam Draft.js rot / dao ky tu (chu khong dau di qua
+    su kien phim, chu co dau qua insertText, hai duong chay lech nhau); cua so lam viec bi day xuong duoi (bot Muse
+    dung chung profile) thi mat sach chu khong dau (13/11: o mo ta chi con 'ẻẳđơlẩỏụúôă...'). Su kien paste gia thi
+    TikTok chan (defaultPrevented) ma khong chen gi. Kiem chung 13/11 tren Muse3: o mo ta + ban xem truoc (trang
+    thai Draft.js) deu dung ca chu co dau + emoji, giu duoc ngay lan dau.
+    Chi dung cho caption 1 dong: '\\n' trong insertText bi bo, con bam Enter sau insertText lam trang TikTok Studio
+    sap ('Something went wrong', 13/11, ca khi dua con tro ve cuoi truoc)."""
+    if not _call(fb, SELECT_ALL_JS, CAPTION_EDITOR):
+        raise RuntimeError("Khong thay o caption")
+    time.sleep(0.6)  # Draft.js nhan vung chon qua selectionchange (bat dong bo) -> chen se THAY toan bo noi dung
+    text = caption.strip()
+    # Ket thuc bang #tag / @ten: them dau cach de dong hop goi y
+    text += " " if re.search(r"[#@]\S+$", text) else ""
+    return "ok" if _call(fb, INSERT_JS, text) else "execCommand=false"
+
+
 def ensure_caption(fb, caption: str, tries: int = 4) -> None:
-    """Dien caption va kiem tra hashtag con trong o. TikTok tu dien san ten file vao o mo ta ngay sau khi tai len
-    va co the ghi de len caption vua dien (hashtag mat) -> dien lai toi khi giu duoc."""
-    # Tu cuoi cua caption: TikTok ghi de ten file vao dau o mo ta, mat thi tu cuoi cung mat theo
-    marker = caption.split()[-1][:30] if caption.split() else HASHTAGS[0].strip()
+    """Dien caption va kiem tra TikTok da nhan. TikTok tu dien san ten file vao o mo ta ngay sau khi tai len va co
+    the ghi de len caption vua dien -> dien lai toi khi giu duoc. Da dung thi khong dien lai.
+    Caption 1 dong (moi caption tu bo dang bai): chen (insert_caption), lan cuoi van khong giu duoc thi go phim.
+    Caption nhieu dong (caption mac dinh ten file + hashtag): go phim nhu cu."""
+    if caption_ok(fb, caption):
+        return
+    single = "\n" not in caption.strip()
     for i in range(1, tries + 1):
-        fb.type_into(CAPTION_EDITOR, caption)
+        if single and i < tries:
+            how = f"chen ({insert_caption(fb, caption)})"
+        else:
+            how = "go phim"
+            type_caption(fb, caption)
         time.sleep(2)
-        if marker in fb.text_of(CAPTION_EDITOR):
+        if caption_ok(fb, caption):
+            if i > 1:
+                log(f"Caption giu duoc o lan {i} ({how})")
             return
-        log(f"Caption chua giu duoc hashtag (lan {i}/{tries}), dien lai")
-    raise RuntimeError("Khong dien duoc caption kem hashtag")
+        preview = _squash(eval_retry(fb, PREVIEW_JS) or "")
+        log(f"Caption chua giu duoc (lan {i}/{tries}, {how}). O mo ta: {_squash(fb.text_of(CAPTION_EDITOR))[:90]!r}"
+            f" | xem truoc: {preview[:160]!r}")
+    raise RuntimeError("Khong dien duoc caption (TikTok van giu ten file)")
 
 
 def dismiss_popups(fb, wait_s: float = 0) -> None:

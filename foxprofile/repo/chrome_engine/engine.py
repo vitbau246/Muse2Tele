@@ -26,7 +26,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from . import fetch
+from . import fetch, webstore
 from . import persona as personas
 from .geo import ExitGeo, lookup
 from .proxy_bridge import ProxyBridge, Upstream
@@ -143,6 +143,9 @@ def build_args(
     if proxy_url:
         args.append(f"--proxy-server={proxy_url}")
     args += ["--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble"]
+    # Lets install_extension() load Web Store extensions over CDP
+    # (Extensions.loadUnpacked); nothing a page can observe.
+    args.append("--enable-unsafe-extension-debugging")
     if headless is True:
         # Headless otherwise reports an 800x600 screen.
         w, h = HEADLESS_SCREEN
@@ -276,6 +279,42 @@ class ChromeEngine:
         if self.bridge is not None:
             await self.bridge.stop()
             self.bridge = None
+
+    # --- extensions -------------------------------------------------------
+
+    async def install_extension(self, ext_id: str) -> dict[str, str]:
+        """Install (or update) a Chrome Web Store extension into this profile.
+
+        Downloads the CRX through the profile's proxy, unpacks it keyed to its
+        Web Store id (see webstore.py) and loads it; Chromium keeps it for later
+        launches. Returns {"id", "name", "version"}.
+        """
+        if self.context is None:
+            raise EngineError("The engine is not running")
+        browser = self.context.browser
+        url = webstore.crx_url(ext_id, browser.version)
+        data = await asyncio.to_thread(self._download, url)
+        folder, info = await asyncio.to_thread(
+            webstore.unpack, data, ext_id, self.profile_dir / webstore.INSTALL_DIR
+        )
+        cdp = await browser.new_browser_cdp_session()
+        try:
+            result = await cdp.send("Extensions.loadUnpacked", {"path": str(folder)})
+        finally:
+            with contextlib.suppress(Exception):
+                await cdp.detach()
+        if result.get("id") != ext_id:
+            raise EngineError(f"Chromium loaded the extension as {result.get('id')}, not {ext_id}")
+        return info
+
+    def _download(self, url: str) -> bytes:
+        import urllib.request
+
+        proxies = {"http": self.bridge.url, "https": self.bridge.url} if self.bridge else {}
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+        request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with opener.open(request, timeout=120) as resp:
+            return resp.read(webstore._MAX_CRX + 1)
 
     # --- helpers ----------------------------------------------------------
 

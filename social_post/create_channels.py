@@ -33,7 +33,7 @@ from datetime import datetime
 from pathlib import Path
 
 import fanpage_jobs
-from fox_common import (EXIT_ERROR, EXIT_FOX_UNAVAILABLE, EXIT_NO_FILE, EXIT_OK, FoxError, FoxSession,
+from fox_common import (renew_work_tab, EXIT_ERROR, EXIT_FOX_UNAVAILABLE, EXIT_NO_FILE, EXIT_OK, FoxError, FoxSession,
                         FoxUnavailable, close_work_tab, log, open_work_tab, wait_for)
 
 ROOT = fanpage_jobs.ROOT_DIR
@@ -139,7 +139,8 @@ def save_created(cfg_path, data, key, created):
 
 # ---------------- Facebook ----------------
 
-ACCOUNT_BTN = '[aria-label="Tài khoản, trang cá nhân của bạn"], [aria-label="Your profile"]'
+ACCOUNT_BTN = ('[aria-label="Tài khoản, trang cá nhân của bạn"], [aria-label="Account, your profile"], '
+               '[aria-label="Your profile"]')  # "Account, your profile": Facebook tieng Anh (Muse3)
 CATEGORY_SEL = 'input[aria-label^="Hạng mục"], input[aria-label^="Category"]'
 
 
@@ -149,11 +150,25 @@ def center_of(fb, selector):
               selector)
 
 
+def bring_front(fb):
+    """Dua tab lam viec len truoc: Camoufox khong ve cua so nam duoi, Facebook dung o man logo (2026-11-17)."""
+    if getattr(fb, "tab", None) is not None:
+        try:
+            fb.tab_select(fb.tab)
+        except FoxError:
+            pass
+
+
 def fb_switch_to(fb, name):
     """Dung Facebook voi tu cach `name` (trang ca nhan). Tao Trang xong, Facebook tu chuyen phien sang dung voi tu
     cach Trang moi; Trang thi khong tao duoc Trang khac ("Ban hien khong xem duoc noi dung nay")."""
-    goto(fb, "https://www.facebook.com/")
-    if not wait_for(lambda: center_of(fb, ACCOUNT_BTN), 20):
+    for i in range(2):  # trang chu ket man logo (2026-11-17): dua tab len; van ket thi sang tab moi
+        if i:
+            renew_work_tab(fb)
+        goto(fb, "https://www.facebook.com/")
+        if wait_for(lambda: (bring_front(fb), center_of(fb, ACCOUNT_BTN))[1], 40, 2):
+            break
+    else:
         raise StepError("khong thay nut tai khoan Facebook")
     fb.click_at(*center_of(fb, ACCOUNT_BTN))
     target = f'[aria-label="Chuyển sang {name}"], [aria-label="Switch to {name}"]'
@@ -166,27 +181,80 @@ def fb_switch_to(fb, name):
     time.sleep(10)
 
 
+YOUR_PAGES_URL = "https://www.facebook.com/pages/?category=your_pages"
+
+
+def fb_personal_name(fb, c):
+    """Ten trang ca nhan de chuyen ve: "account" trong cau hinh, khong co thi doc dong "Trang ma <ten> quan ly" o
+    Trang cua ban (hien ca khi dang dung voi tu cach Trang). Cau hinh tao kenh hang ngay khong co "account"."""
+    if c.get("account"):
+        return c["account"]
+    for attempt in range(3):  # Facebook co luc ket mai o man hinh cho (logo): tai lai trang
+        goto(fb, YOUR_PAGES_URL)
+        for _ in range(10):
+            time.sleep(2)
+            m = re.search(r"Trang mà (.+?) quản lý|Pages (.+?) manages", body(fb, 6000))
+            if m:
+                name = (m.group(1) or m.group(2)).strip()
+                log(f"Facebook: trang ca nhan la {name!r}")
+                return name
+        log(f"Facebook: Trang cua ban chua tai xong (lan {attempt + 1}), tai lai")
+    log("Facebook: khong doc duoc ten trang ca nhan o Trang cua ban")
+    return ""
+
+
+def fb_to_personal(fb, c):
+    name = fb_personal_name(fb, c)
+    if name:
+        fb_switch_to(fb, name)
+    return name
+
+
+# Hang muc Muse dat bang tieng Viet; Facebook tieng Anh (Muse3) khong co -> thu ban tieng Anh
+CATEGORY_EN = {"sáng tạo nội dung số": "Digital creator", "người sáng tạo nội dung số": "Digital creator",
+               "phim": "Movie", "video": "Video creator", "giải trí": "Entertainment website"}
+OPTIONS_JS = "() => [...document.querySelectorAll('[role=option]')].filter(e => e.offsetParent).map(e => e.innerText.trim())"
+
+
+def fb_pick_category(fb, category):
+    """Go hang muc, chon goi y trung chu, roi goi y CHUA chu do (vd 'Nguoi sang tao noi dung so'); khong co thi thu
+    ban tieng Anh; het cach moi chon goi y dau tien cua lan go dau (truoc day chon bua -> 'Local service', Muse3)."""
+    first = None
+    for cand in dict.fromkeys(x for x in (category, CATEGORY_EN.get(category.casefold()), "Digital creator") if x):
+        fb.type_into(CATEGORY_SEL, cand)
+        if not wait_for(lambda: js(fb, OPTIONS_JS), 10):
+            continue
+        options = js(fb, OPTIONS_JS)
+        first = first or options[0]
+        hit = next((o for o in options if o.casefold() == cand.casefold()), None) \
+            or next((o for o in options if cand.casefold() in o.casefold()), None)
+        if hit and click_text(fb, [hit], "[role=option]"):
+            if hit != category:
+                log(f"Facebook: hang muc {category!r} -> chon {hit!r}")
+            return
+    fb.type_into(CATEGORY_SEL, category)
+    if not first or not wait_for(lambda: click_text(fb, [first], "[role=option]"), 10):
+        raise StepError(f"khong chon duoc hang muc {category!r}")
+    log(f"Facebook: khong co hang muc {category!r}, chon {first!r}")
+
+
 def fb_fill_form(fb, c):
     goto(fb, FB_CREATE_URL)
-    if not fb.wait_visible(CATEGORY_SEL, 20) and c.get("account"):
-        fb_switch_to(fb, c["account"])
+    if not fb.wait_visible(CATEGORY_SEL, 20) and fb_to_personal(fb, c):  # dang dung voi tu cach Trang
         goto(fb, FB_CREATE_URL)
     if not fb.wait_visible(CATEGORY_SEL, 30):
         raise StepError("khong mo duoc form Tao Trang (chua dang nhap Facebook, hoac dang dung voi tu cach Trang: "
                         "dien \"account\" = ten trang ca nhan trong cau hinh)")
     fb.type_into('label:has-text("Tên Trang") input, label:has-text("Page name") input', c["name"])
-    fb.type_into(CATEGORY_SEL, c["category"])
-    # Danh sach goi y: chon muc trung chu, khong co thi muc dau tien
-    if not wait_for(lambda: click_text(fb, [c["category"]], "[role=option]"), 10):
-        options = js(fb, "() => [...document.querySelectorAll('[role=option]')].filter(e => e.offsetParent)"
-                         ".map(e => e.innerText.trim())")
-        if not options or not click_text(fb, options[:1], "[role=option]"):
-            raise StepError(f"khong chon duoc hang muc {c['category']!r}")
-        log(f"Facebook: khong co hang muc {c['category']!r}, chon {options[0]!r}")
+    fb_pick_category(fb, c["category"])
     time.sleep(1)
     if c.get("bio"):
         fb.type_into('label:has-text("Tiểu sử") textarea, label:has-text("Bio") textarea', c["bio"][:255])
     time.sleep(1)
+
+
+# Trinh thiet lap sau khi tao Trang: "Bước 2/5" (tieng Viet), "Step 2 of 5" (tieng Anh, Muse3)
+WIZARD_STEP_RE = r"(?:Bước|Step) (\d)(?:/| of )5"
 
 
 def fb_wizard(fb, c):
@@ -200,7 +268,7 @@ def fb_wizard(fb, c):
         if "/pages/creation" not in url:
             return url
         text = body(fb, 1500)
-        step = re.search(r"(?:Bước|Step) (\d)/5", text)
+        step = re.search(WIZARD_STEP_RE, text)
         if step and step.group(1) == "2" and not uploaded:
             for key, nth in (("avatar", "0"), ("cover", "-1")):
                 if c.get(key):
@@ -232,7 +300,7 @@ def facebook(fb, cfg_path, data, dry_run=False, refresh=False):
         log("Facebook: --dry-run, khong bam Tao Trang")
         return
     click_text_wait(fb, T_CREATE_PAGE)
-    if not wait_for(lambda: re.search(r"(?:Bước|Step) \d/5", body(fb, 800)) or "/pages/creation" not in fb.url(), 60):
+    if not wait_for(lambda: re.search(WIZARD_STEP_RE, body(fb, 800)) or "/pages/creation" not in fb.url(), 60):
         raise StepError("bam Tao Trang nhung khong thay Trang duoc tao")
     log("Facebook: da tao Trang, dang thiet lap")
     save_created(cfg_path, data, "facebook", {"page_id": "", "url": ""})
@@ -240,9 +308,8 @@ def facebook(fb, cfg_path, data, dry_run=False, refresh=False):
     m = re.search(r"[?&]id=(\d+)", url) or re.search(r"facebook\.com/(\d+)", url)
     save_created(cfg_path, data, "facebook", {"page_id": m.group(1) if m else "", "url": url})
     log(f"Facebook: xong {url}")
-    if c.get("account"):  # tra trinh duyet ve trang ca nhan nhu truoc
-        fb_switch_to(fb, c["account"])
-    else:
+    # Facebook tu chuyen phien sang Trang moi: tra ve trang ca nhan, khong thi lan tao sau bi chan
+    if not fb_to_personal(fb, c):
         log("Facebook: trinh duyet dang dung voi tu cach Trang moi (them \"account\" de tu chuyen ve ca nhan)")
 
 
@@ -253,13 +320,25 @@ INPUTS_JS = """() => [...document.querySelectorAll('input')].filter(e => e.offse
   return [r.x + r.width / 2, r.y + r.height / 2]; })"""
 
 
+def yt_needs_verify(fb):
+    """Hop thoai 'Tan huong cac tinh nang nang cao': YouTube doi xac minh 1 lan truoc khi cho tao them kenh."""
+    text = body(fb, 6000)
+    return any(t in text for t in ("quy trình xác minh", "Tận hưởng các tính năng nâng cao",
+                                   "complete a one-time verification", "Access advanced features"))
+
+
 def yt_create(fb, c):
     goto(fb, YT_ACCOUNT_URL)
     time.sleep(6)
-    if not wait_for(lambda: click_text(fb, ["Tạo kênh mới", "Create a new channel", "Tạo kênh", "Create channel"],
-                                       "a[href*='create_channel']"), 20):
+    # YouTube tieng Anh (Muse3) ghi "Create a channel" o /channel_switcher. Tu 2026-11 nut "Tao kenh" la <button>
+    # (ytd-channel-switcher-page-renderer, khong co href), truoc la <a href=".../create_channel">.
+    if not wait_for(lambda: click_text(fb, ["Tạo kênh mới", "Create a new channel", "Create a channel", "Tạo kênh",
+                                            "Create channel"],
+                                       "a[href*='create_channel'], ytd-channel-switcher-page-renderer button"), 20):
         raise StepError("khong thay link Tao kenh moi (chua dang nhap YouTube?)")
-    if not wait_for(lambda: len(js(fb, INPUTS_JS)) >= 2, 20):
+    if not wait_for(lambda: len(js(fb, INPUTS_JS)) >= 2 or yt_needs_verify(fb), 20) or yt_needs_verify(fb):
+        if yt_needs_verify(fb):
+            raise StepError("YouTube can xac minh tai khoan (SDT) trong YouTube Studio truoc khi tao kenh: lam tay")
         raise StepError("khong mo duoc hop thoai tao kenh")
     name_pt, handle_pt = js(fb, INPUTS_JS)[:2]
     type_at(fb, name_pt, c["name"])
@@ -288,14 +367,110 @@ def youtube(fb, cfg_path, data, dry_run=False, refresh=False):
         save_created(cfg_path, data, "youtube", created)
         log(f"YouTube: da tao kenh {cid}")
     yt_customize(fb, c, created["channel_id"], data)
+    if c.pop("rename", None):  # kenh co san da doi ten / handle: ghi handle moi vao cau hinh
+        created["url"] = f"https://www.youtube.com/@{c['handle'].lstrip('@')}"
+        save_created(cfg_path, data, "youtube", created)
+        log(f"YouTube: da doi nhan dien kenh {created['channel_id']} -> {c['name']} {created['url']}")
 
 
-def yt_customize(fb, c, cid, data):
+# Trang Tuy chinh sau khi tai lai: avatar that (anh yt3 khong phai mac dinh /ytc/ chu cai dau), so nut "Thay doi" (banner
+# + avatar da co anh moi co), mo ta. Khong dung regex literal: FoxProfile evaluate lam hong dau \ (xem memory).
+YT_SAVED_JS = """() => ({
+  avatar: [...document.querySelectorAll('img')].some(i => i.offsetParent && i.src.includes('yt3.')
+    && !i.src.includes('/ytc/')),
+  changes: [...document.querySelectorAll('ytcp-button, button')].filter(b => b.offsetParent
+    && ['Thay đổi', 'Change'].includes(b.innerText.trim())).length,
+  desc: ((document.querySelector('#textbox[contenteditable=true]') || {}).innerText || '').trim()})"""
+
+
+def yt_missing(fb, c, cid):
+    """Tai lai trang Tuy chinh, tra ve cac phan CHUA luu tren YouTube (banner / avatar / description)."""
+    goto(fb, STUDIO_PROFILE_URL.format(id=cid))
+    if not fb.wait_visible("#textbox[contenteditable=true]", 40):
+        raise StepError("khong mo duoc YouTube Studio > Tuy chinh kenh")
+    time.sleep(4)
+    st = js(fb, YT_SAVED_JS)
+    norm = lambda s: " ".join((s or "").split())[:40]
+    missing = []
+    if c.get("avatar") and not st["avatar"]:
+        missing.append("avatar")
+    if c.get("banner") and st["changes"] - (1 if st["avatar"] else 0) < 1:
+        missing.append("banner")
+    if c.get("description") and norm(st["desc"]) != norm(c["description"]):
+        missing.append("description")
+    if c.get("rename"):
+        if (js(fb, YT_FIELD_JS, list(YT_NAME_PH)) or {}).get("value") != c["name"]:
+            missing.append("name")
+        if ((js(fb, YT_FIELD_JS, list(YT_HANDLE_PH)) or {}).get("value") or "").lower() != c["handle"].lstrip("@").lower():
+            missing.append("handle")
+    return missing
+
+
+def yt_customize(fb, c, cid, data, attempts=2):
+    """Gan anh + mo ta roi KIEM TRA bang cach tai lai trang. Truoc 2026-11-13 chi coi nut Xuat ban bi khoa la xong,
+    ma nut khoa ngay luc bat dau luu -> script dong tab khi YouTube con dang luu, thay doi mat het (kenh Cong Chua Nho
+    Muse1 khong co anh / mo ta du log bao 'da xuat ban')."""
+    for i in range(attempts):
+        try:
+            yt_fill_publish(fb, c, cid, data)
+        except StepError as e:  # kenh vua tao: lan dau o mo ta / nut Xuat ban hay chua an (Muse3 2026-11-13)
+            if i + 1 >= attempts:
+                raise
+            log(f"YouTube: lan {i + 1} loi ({e}), lam lai")
+            continue
+        missing = yt_missing(fb, c, cid)
+        if not missing:
+            log("YouTube: da kiem tra lai sau khi tai trang: anh + mo ta da luu")
+            return
+        log(f"YouTube: lan {i + 1} xuat ban nhung chua luu {missing}, lam lai")
+    raise StepError(f"xuat ban {attempts} lan nhung YouTube chua luu {missing}")
+
+
+YT_NAME_PH = ("Nhập tên kênh", "Enter channel name")
+YT_HANDLE_PH = ("Đặt tên người dùng", "Set your handle")
+# Toa do o nhap theo placeholder + chu loi (neu co) trong khung chua o do
+YT_FIELD_JS = """(phs) => { const e = [...document.querySelectorAll('input')].find(i => i.offsetParent
+  && phs.includes(i.placeholder)); if (!e) return null; e.scrollIntoView({block: 'center'});
+  const r = e.getBoundingClientRect(); const box = e.closest('ytcp-form-input-container, ytcp-channel-editing-channel-handle')
+  || e.parentElement; return {pt: [r.x + r.width / 2, r.y + r.height / 2], value: e.value,
+  invalid: !!(box && (box.hasAttribute('invalid') || box.querySelector('[invalid], .error, #error-message:not(:empty)'))),
+  text: ((box && box.innerText) || '').trim().slice(0, 200)}; }"""
+
+
+def yt_rename(fb, c):
+    """Kenh co san (--rename): doi ten + handle tren trang Tuy chinh. Handle: thu lan luot c['handles']."""
+    f = js(fb, YT_FIELD_JS, list(YT_NAME_PH))
+    if not f:
+        raise StepError("khong thay o Ten kenh")
+    if f["value"] != c["name"]:
+        type_at(fb, f["pt"], c["name"])
+        log(f"YouTube: ten kenh -> {c['name']}")
+    for handle in [h.lstrip("@") for h in (c.get("handles") or [c["handle"]])]:
+        f = js(fb, YT_FIELD_JS, list(YT_HANDLE_PH))
+        if not f:
+            raise StepError("khong thay o Tay cam (handle)")
+        if f["value"].lower() == handle.lower():
+            break
+        type_at(fb, f["pt"], handle)
+        time.sleep(6)  # YouTube kiem tra handle con trong
+        f = js(fb, YT_FIELD_JS, list(YT_HANDLE_PH))
+        if not f["invalid"]:
+            log(f"YouTube: handle -> @{handle}")
+            break
+        log(f"YouTube: handle @{handle} khong dung duoc ({f['text'][:80]}), thu handle tiep")
+    else:
+        raise StepError(f"khong doi duoc handle sang {c.get('handles')}")
+    c["handle"] = handle
+
+
+def yt_fill_publish(fb, c, cid, data):
     """YouTube Studio > Tuy chinh > Ho so: banner (o file 0), anh (o 1), mo ta, duong lien ket, Xuat ban."""
     goto(fb, STUDIO_PROFILE_URL.format(id=cid))
     if not fb.wait_visible("#textbox[contenteditable=true]", 40):
         raise StepError("khong mo duoc YouTube Studio > Tuy chinh kenh")
     time.sleep(3)
+    if c.get("rename"):
+        yt_rename(fb, c)
     for key, nth in (("banner", 0), ("avatar", 1)):
         if c.get(key):
             fb.upload([image(c[key])], input_selector=f"input[type=file] >> nth={nth}")
@@ -332,7 +507,9 @@ def yt_customize(fb, c, cid, data):
     click_text_wait(fb, T_PUBLISH)
     if not wait_for(lambda: not click_text_present(fb, T_PUBLISH), 30):
         raise StepError("bam Xuat ban nhung thay doi chua luu")
-    log("YouTube: da xuat ban anh + mo ta (anh co the mat vai phut moi hien tren kenh)")
+    # Nut khoa ngay khi BAT DAU luu (anh lon con dang tai len): cho them roi moi tai lai trang de kiem tra
+    time.sleep(20)
+    log("YouTube: da bam Xuat ban anh + mo ta")
 
 
 def click_text_present(fb, texts):
@@ -345,12 +522,20 @@ def click_text_present(fb, texts):
 # ---------------- main ----------------
 
 def main():
-    ap = argparse.ArgumentParser(description="Tao Trang Facebook + kenh YouTube theo cau hinh tung profile")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    ap =argparse.ArgumentParser(description="Tao Trang Facebook + kenh YouTube theo cau hinh tung profile")
     ap.add_argument("--profile", required=True)
     ap.add_argument("--config", help="mac dinh data/channels/<profile>.json")
     ap.add_argument("--only", choices=["facebook", "youtube"])
     ap.add_argument("--dry-run", action="store_true", help="dien form + chup anh, khong bam tao")
     ap.add_argument("--refresh", action="store_true", help="kenh YouTube da tao: gan lai anh, mo ta, lien ket")
+    ap.add_argument("--rename", metavar="CHANNEL_ID",
+                    help="khong tao kenh moi: ap ten / handle / anh / mo ta len kenh YouTube co san nay (UC...); "
+                         "kenh phai la kenh dang dung cua tai khoan")
+    ap.add_argument("--channel", metavar="HANDLE",
+                    help="nhu --rename nhung tim kenh theo handle (vd tu Bang dang bai): chuyen sang kenh do roi doc UC id")
+    ap.add_argument("--keep-name", action="store_true",
+                    help="voi --rename / --channel: giu ten + handle, chi doi anh + mo ta (doi chu de, ten kenh chung)")
     ap.add_argument("--keep-open", action="store_true", help="profile do script mo: de mo khi xong")
     a = ap.parse_args()
 
@@ -359,6 +544,12 @@ def main():
         log(f"Khong thay cau hinh {cfg_path}")
         return EXIT_NO_FILE
     data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    if a.rename or a.channel:
+        if "youtube" not in data:
+            log("--rename / --channel: cau hinh khong co muc youtube")
+            return EXIT_NO_FILE
+        data["youtube"].update(rename=not a.keep_name, created={"channel_id": a.rename or "", "url": ""})
+        a.only, a.refresh = "youtube", True
     targets = [t for t in ("facebook", "youtube") if t in data and a.only in (None, t)]
     try:
         for t in targets:
@@ -373,6 +564,18 @@ def main():
         with FoxSession(a.profile, keep_open=a.keep_open) as fb:
             open_work_tab(fb)
             try:
+                if a.channel:  # kenh co san theo handle: Studio chi sua duoc kenh DANG DUNG -> chuyen sang truoc
+                    import youtube_post as yp
+                    handle = a.channel.lstrip("@")
+                    try:
+                        if not yp.switch_channel(fb, handle):
+                            raise yp.StepError(f"tai khoan khong co kenh @{handle}")
+                        data["youtube"]["created"]["channel_id"] = yp.channel_id_of(fb, handle)
+                    except (yp.StepError, yp.NotLoggedIn, FoxError) as e:
+                        log(f"youtube: LOI {e}")
+                        shot(fb, "youtube_error")
+                        return EXIT_ERROR
+                    log(f"YouTube: kenh @{handle} = {data['youtube']['created']['channel_id']}")
                 for t in targets:
                     try:
                         (facebook if t == "facebook" else youtube)(fb, cfg_path, data, a.dry_run, a.refresh)

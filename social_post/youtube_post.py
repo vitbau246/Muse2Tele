@@ -33,6 +33,7 @@ from fox_common import (EXIT_ERROR, EXIT_FOX_UNAVAILABLE, EXIT_NO_FILE, EXIT_NOT
 from fanpage_jobs import LOG_DIR
 
 EXIT_WRONG_ACCOUNT = 6
+EXIT_DAILY_LIMIT = 7  # kenh dat gioi han tai len hang ngay: auto_post hen lai sau 24h, khong tinh lan loi
 STUDIO = "https://studio.youtube.com"
 UPLOAD_URL = STUDIO + "/channel/{cid}/videos/upload?d=ud"
 TITLE_BOX = "#title-textarea #textbox"
@@ -58,6 +59,25 @@ class WrongAccount(Exception):
 
 class NotLoggedIn(Exception):
     pass
+
+
+class DailyLimit(Exception):
+    pass
+
+
+# Thanh duoi hop thoai tai len: "Da dat gioi han tai video len hang ngay ... xac minh mot lan hoac doi 24 gio".
+# Luc do khong co nut Tiep (13/11 Muse10: 10 video luc 0h, video thu 11 loi 'khong thay nut Tiep' 3 lan).
+DAILY_LIMIT_RE = r"đạt giới hạn tải video lên hằng ngày|daily upload limit"
+
+
+def check_daily_limit(fb):
+    try:
+        text = js(fb, "(s) => [...document.querySelectorAll(s)].map(e => e.innerText || '').join(' ').normalize('NFC')",
+                  DIALOG)
+    except FoxError:
+        return
+    if re.search(DAILY_LIMIT_RE, text or "", re.I):
+        raise DailyLimit("kenh da dat gioi han tai video len hang ngay (xac minh SDT trong Studio hoac doi 24h)")
 
 
 def js(fb, fn, *args):
@@ -127,8 +147,13 @@ def list_channels(fb):
         if "accounts.google.com" in fb.url() or "ServiceLogin" in fb.url():
             raise NotLoggedIn("chua dang nhap Google")
         raise StepError("khong mo duoc trang chuyen kenh YouTube (chua co kenh / chua dang nhap?)")
-    time.sleep(2)
-    return js(fb, CHANNELS_JS)
+    # Danh sach kenh nap dan: doc som (hoac tab bi viec khac chen) ra rong du tai khoan co kenh (2026-11-16 Muse10)
+    for _ in range(5):
+        time.sleep(2)
+        channels = js(fb, CHANNELS_JS)
+        if channels:
+            return channels
+    return []
 
 
 def save_channels(profile, channels):
@@ -140,10 +165,10 @@ def save_channels(profile, channels):
         {"at": time.strftime("%Y-%m-%d %H:%M"), "channels": channels}, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def switch_channel(fb, handle):
+def switch_channel(fb, handle, url="https://www.youtube.com/channel_switcher"):
     """Tai khoan Google quan ly nhieu kenh (Tai khoan thuong hieu): Studio luon mo kenh DANG DUNG, nen chuyen sang
     kenh can dang o youtube.com/channel_switcher. Tra False neu tai khoan khong co kenh nay."""
-    fb.navigate("https://www.youtube.com/channel_switcher")
+    fb.navigate(url)
     if not fb.wait_visible("ytd-account-item-renderer", 30):
         if "accounts.google.com" in fb.url():
             raise NotLoggedIn("chua dang nhap Google")
@@ -159,20 +184,66 @@ def switch_channel(fb, handle):
     return True
 
 
+UPLOAD_PICKER = f"{DIALOG} #select-files-button, {DIALOG} ytcp-uploads-file-picker"
+# Trang loi cua Studio khi tai khoan / kenh dang dung khong co quyen voi kenh can mo (URL van la /channel/<cid>)
+DENIED_RE = r"don.t have permission to view this page|không có quyền xem trang"
+SWITCH_ACCOUNT_TEXTS = ["Switch account", "Chuyển đổi tài khoản", "Chuyển tài khoản"]
+
+
+def studio_state(fb):
+    """'dialog' = hop thoai tai len da mo, 'denied' = trang 'don't have permission', None = chua ro (dang tai)."""
+    return js(fb, """(sel, re) => { if (document.querySelector(sel)) return 'dialog';
+        const t = ((document.body && document.body.innerText) || '').normalize('NFC');
+        return new RegExp(re, 'i').test(t) ? 'denied' : null; }""", UPLOAD_PICKER, DENIED_RE)
+
+
+def switch_account(fb, handle):
+    """Studio bao 'don't have permission': di theo nut 'Switch account' roi chon kenh @handle. Tra True neu chon duoc.
+    Nut la <a id=selectaccount-link target=_blank href=youtube.com/channel_switcher?next=...>: bam se mo TAB MOI, tab
+    lam viec dung yen (2026-11-13, Muse3) -> mo href ngay trong tab lam viec."""
+    shot(fb, "yt_denied")
+    href = js(fb, """(texts) => { const a = document.querySelector('#selectaccount-link')
+        || [...document.querySelectorAll('a')].find(e => texts.includes((e.innerText || '').trim()));
+        return a ? a.href : null; }""", SWITCH_ACCOUNT_TEXTS)
+    if not href:
+        raise StepError("Studio bao khong co quyen nhung khong thay nut 'Switch account'")
+    log(f"Studio bao khong co quyen xem kenh -> 'Switch account' ({href[:60]}...)")
+    if "accounts.google.com" in href:  # trang chon tai khoan Google: chi co email, khong biet chon tai khoan nao
+        raise WrongAccount(f"'Switch account' dan toi trang chon tai khoan Google; "
+                           f"can dang nhap tai khoan quan ly kenh @{handle} trong profile")
+    ok = switch_channel(fb, handle, href)
+    if not ok:
+        shot(fb, "yt_switch_account")
+    return ok
+
+
 def open_upload(fb, cid, handle):
-    for attempt in range(2):
+    switched = account_switched = False
+    for _ in range(4):
         fb.navigate(UPLOAD_URL.format(cid=cid))
         time.sleep(5)
         url = fb.url()
         if "accounts.google.com" in url:
             raise NotLoggedIn("chua dang nhap Google")
-        if f"/channel/{cid}" in url:
-            break
-        if attempt or not switch_channel(fb, handle):
-            raise WrongAccount(f"tai khoan khong quan ly kenh @{handle} ({cid}); Studio mo {url}")
-        log(f"Da chuyen sang kenh @{handle}")
-    if not fb.wait_visible(f"{DIALOG} #select-files-button, {DIALOG} ytcp-uploads-file-picker", 40):  # o file luon an
-        raise StepError("khong mo duoc hop thoai tai video len")
+        if f"/channel/{cid}" not in url:
+            if switched or not switch_channel(fb, handle):
+                raise WrongAccount(f"tai khoan khong quan ly kenh @{handle} ({cid}); Studio mo {url}")
+            switched = True
+            log(f"Da chuyen sang kenh @{handle}")
+            continue
+        seen = [None]
+        wait_for(lambda: seen.append(studio_state(fb)) or seen[-1], 40)  # o file luon an -> doi theo hop thoai
+        if seen[-1] == "dialog":
+            return
+        if seen[-1] != "denied":
+            raise StepError("khong mo duoc hop thoai tai video len")
+        if account_switched:
+            raise WrongAccount(f"da bam 'Switch account' nhung Studio van bao khong co quyen voi kenh @{handle} ({cid})")
+        if not switch_account(fb, handle):
+            raise WrongAccount(f"bam 'Switch account' nhung khong thay kenh @{handle} de chon")
+        account_switched = True
+        log(f"Da chon kenh @{handle} qua 'Switch account'")
+    raise StepError("khong mo duoc hop thoai tai video len")
 
 
 # ---------------- tai len + chi tiet ----------------
@@ -208,6 +279,37 @@ def upload_video(fb, video, timeout_s=1800):
     time.sleep(2)
 
 
+SUGGEST_JS = r"""(close) => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  // Muc goi y: "#seasonfinale\n29 N video • 16 N kenh" / "#tag\n1.2M videos"
+  const re = /^#[^\s#]+\s*\n\s*[\d.,]+\s*\S*\s*video/i;
+  const n = () => [...document.querySelectorAll('tp-yt-paper-item, [role=option], li, div')]
+      .filter(e => re.test((e.innerText || '').trim()) && vis(e)).length;
+  const before = n();
+  if (!before || !close) return [before, before];
+  if (document.activeElement) document.activeElement.blur();
+  // Bam ra ngoai (tieu de muc Hinh thu nho, chu thuan, bam khong lam gi) -> lop goi y tu dong khi bam ngoai
+  const t = [...document.querySelectorAll('ytcp-uploads-dialog *')].find(e => !e.children.length
+      && /^(Hình thu nhỏ|Thumbnail)$/i.test((e.innerText || '').trim()) && vis(e));
+  if (t) for (const type of ['mousedown', 'mouseup', 'click'])
+    t.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true, view: window}));
+  return [before, -1];
+}"""
+
+
+def close_hashtag_suggestions(fb):
+    """Dong danh sach goi y hashtag cua o mo ta (mo ta ket thuc bang #tag -> goi y mo, che o thumbnail)."""
+    try:
+        before, _ = js(fb, SUGGEST_JS, True)
+        if not before:
+            return
+        time.sleep(1)
+        left, _ = js(fb, SUGGEST_JS, False)
+        log(f"Dong goi y hashtag: {before} muc -> con {left}")
+    except FoxError as e:
+        log(f"Khong dong duoc goi y hashtag: {e}")
+
+
 def set_thumbnails(fb, thumbs):
     """1 anh: thumbnail. 2-3 anh: Thu nghiem va so sanh. Tra ve mo ta ket qua."""
     if not thumbs:
@@ -221,23 +323,34 @@ def set_thumbnails(fb, thumbs):
         if feature_locked(fb):
             return "KHONG dat duoc: kenh chua bat hinh thu nho tuy chinh (" + LOCKED_HINT + ")"
         return "1 thumbnail"
-    # O "Thu nghiem A/B": nut that la #select-button ben trong (bam the ngoai khong mo gi)
-    if not js(fb, """() => { const b = document.querySelector('ytcp-thumbnails-experiment-editor #select-button');
-            if (!b || !b.offsetParent) return false; b.scrollIntoView({block: 'center'}); b.click(); return true; }"""):
-        log("Khong thay o Thu nghiem A/B -> dat anh dau lam thumbnail")
-        return set_thumbnails(fb, thumbs[:1]) + " (khong co Thu nghiem A/B)"
-    # Hop thoai xac minh SDT (kenh chua mo tinh nang) co the hien cham hon hop thoai A/B: cho toi da 12s xem cai nao
-    for _ in range(6):
-        time.sleep(2)
-        if feature_locked(fb):
-            return "KHONG chay duoc Thu nghiem A/B: " + LOCKED_HINT
-        if fb.visible("ytcp-thumbnails-ab-test-dialog, ytcp-thumbnail-ab-test-dialog", 300):
+    # O "Thu nghiem A/B": nut that la #select-button ben trong (bam the ngoai khong mo gi).
+    # Goi y hashtag (mo ta ket thuc bang #tag) con mo thi lan bam dau chi dong goi y, hop thoai A/B khong mo
+    # (13/11 Muse10: moi video deu 'Thumbnail LOI') -> dong goi y truoc, bam toi da 2 lan.
+    for attempt in range(2):
+        close_hashtag_suggestions(fb)
+        if not js(fb, """() => { const b = document.querySelector('ytcp-thumbnails-experiment-editor #select-button');
+                if (!b || !b.offsetParent) return false; b.scrollIntoView({block: 'center'}); b.click(); return true; }"""):
+            log("Khong thay o Thu nghiem A/B -> dat anh dau lam thumbnail")
+            return set_thumbnails(fb, thumbs[:1]) + " (khong co Thu nghiem A/B)"
+        # Hop thoai xac minh SDT (kenh chua mo tinh nang) co the hien cham hon hop thoai A/B: cho toi da 12s
+        opened = False
+        for _ in range(6):
+            time.sleep(2)
+            if feature_locked(fb):
+                return "KHONG chay duoc Thu nghiem A/B: " + LOCKED_HINT
+            if fb.visible("ytcp-thumbnails-ab-test-dialog, ytcp-thumbnail-ab-test-dialog", 300) or js(
+                    fb, "() => [...document.querySelectorAll('ytcp-dialog input[type=file], tp-yt-paper-dialog "
+                        "input[type=file]')].some(i => i.closest('ytcp-dialog, tp-yt-paper-dialog')"
+                        ".getBoundingClientRect().width > 0 && i.id !== 'file-loader')"):
+                opened = True
+                break
+        if opened:
             break
-    else:  # 12s khong thay hop thoai nao (hop thoai tai len: goi y hashtag giu focus, bam A/B khong mo gi)
-        if not js(fb, "() => [...document.querySelectorAll('ytcp-dialog input[type=file], tp-yt-paper-dialog "
-                      "input[type=file]')].some(i => i.closest('ytcp-dialog, tp-yt-paper-dialog')"
-                      ".getBoundingClientRect().width > 0 && i.id !== 'file-loader')"):
-            raise StepError("khong mo duoc hop thoai Thu nghiem A/B (kenh chua xac minh SDT?)")
+        log(f"Hop thoai Thu nghiem A/B chua mo (lan {attempt + 1}/2)")
+    else:
+        shot(fb, "yt_abtest_closed")
+        log("Khong mo duoc hop thoai Thu nghiem A/B -> dat anh dau lam thumbnail")
+        return set_thumbnails(fb, thumbs[:1]) + " (Thu nghiem A/B khong mo)"
     sel = "ytcp-thumbnails-ab-test-dialog input[type=file], tp-yt-paper-dialog input[type=file][multiple], " \
           "ytcp-dialog input[type=file]"
     if not fb.wait_visible("ytcp-thumbnails-ab-test-dialog, ytcp-thumbnail-ab-test-dialog", 15):
@@ -308,6 +421,11 @@ def wait_checks(fb, timeout_s=900):
     return wait_for(done, timeout_s, interval=5)
 
 
+# Hop thoai 'Xu ly video' sau khi bam Xuat ban (khong lay cau 'dang xu ly' chung chung: footer hop thoai tai len cung co)
+PROCESSING_RE = (r"phải hoàn tất thì video|mới được xuất bản ở chế độ"
+                 r"|needs to finish processing before your video|before your video (is|can be) (public|published)")
+
+
 def publish(fb, visibility):
     name = {"public": "PUBLIC", "unlisted": "UNLISTED", "private": "PRIVATE"}[visibility]
     click_wait(fb, f"tp-yt-paper-radio-button[name={name}]", what=f"lua chon {visibility}")
@@ -315,15 +433,120 @@ def publish(fb, visibility):
     url = js(fb, "() => { const a = document.querySelector('ytcp-uploads-dialog .video-url-fadeable a, "
                  "ytcp-uploads-dialog a[href*=\"youtu.be\"]'); return a ? a.href : ''; }")
     click_wait(fb, f"{DIALOG} #done-button", what="nut Xuat ban / Luu")
-    ok = wait_for(lambda: js(fb, """() => !!document.querySelector('ytcp-video-share-dialog, ytcp-prechecks-warning-dialog')
-        || !document.querySelector('ytcp-uploads-dialog tp-yt-paper-dialog[opened], ytcp-uploads-dialog #dialog')"""), 120)
+    ok = wait_for(lambda: js(fb, """(re) => !!document.querySelector('ytcp-video-share-dialog, ytcp-prechecks-warning-dialog')
+        || !document.querySelector('ytcp-uploads-dialog tp-yt-paper-dialog[opened], ytcp-uploads-dialog #dialog')
+        || [...document.querySelectorAll('tp-yt-paper-dialog, ytcp-dialog, [role=dialog]')]
+            .some(d => d.getBoundingClientRect().width > 0 && new RegExp(re, 'i').test(d.innerText || ''))""",
+                                 PROCESSING_RE), 120)
     if js(fb, "() => !!document.querySelector('ytcp-prechecks-warning-dialog')"):
         click(fb, "ytcp-prechecks-warning-dialog ytcp-button, ytcp-prechecks-warning-dialog button",
               ["Vẫn xuất bản", "Publish anyway", "Xuất bản", "Publish"])
         time.sleep(5)
     if not ok:
         raise StepError("bam Xuat ban nhung hop thoai khong dong")
+    # Kenh moi / video phai cho xu ly SD: Studio thay hop thoai chia se bang 'Xu ly video ... phai hoan tat thi video
+    # moi duoc xuat ban o che do cong khai' + nut Dong. Video DA nop, tu cong khai khi xu ly xong. Truoc day coi la
+    # loi -> thu lai, dang trung 2-3 ban (18/11 Muse5).
+    if js(fb, """(re) => [...document.querySelectorAll('tp-yt-paper-dialog, ytcp-dialog, [role=dialog]')]
+            .some(d => d.getBoundingClientRect().width > 0 && new RegExp(re, 'i').test(d.innerText || ''))""",
+          PROCESSING_RE):
+        log("YouTube dang xu ly SD -> video da nop, se tu cong khai khi xu ly xong")
+        click(fb, "tp-yt-paper-dialog ytcp-button, ytcp-dialog ytcp-button, [role=dialog] button", ["Đóng", "Close"])
+        time.sleep(1)
     return url
+
+
+VIDEO_ID_RE = r"(?:youtube\.com/shorts/|youtu\.be/|[?&]v=)([\w-]{11})"
+
+
+def dialog_video_id(fb):
+    """ID video trong hop thoai tai len ('Duong lien ket cua video'); '' neu chua co."""
+    text = js(fb, f"() => (document.querySelector('{DIALOG}') || {{}}).innerText || ''") or ""
+    m = re.search(VIDEO_ID_RE, text)
+    return m.group(1) if m else ""
+
+
+# Dong video trong Studio > Noi dung: video da xuat ban co link /video/<id>/edit, BAN NHAP thi khong co link nao
+# (chi co nut 'Chinh sua ban nhap') -> phan biet duoc 2 loai.
+ROWS_JS = r"""() => [...document.querySelectorAll('ytcp-video-row')].map(r => {
+  const a = r.querySelector('a[href*="/video/"]'); const m = a && a.href.match(/\/video\/([\w-]{11})/);
+  const t = r.querySelector('#video-title');
+  const v = r.querySelector('.tablecell-visibility');
+  return {id: m ? m[1] : '', title: t ? t.innerText.trim() : '', visibility: v ? v.innerText.trim() : '',
+          draft: /Bản nháp|Draft/i.test(r.innerText || '')};
+})"""
+
+
+def studio_rows(fb, cid, tab):
+    fb.navigate(f"{STUDIO}/channel/{cid}/videos/{tab}")
+    got = []
+    wait_for(lambda: got.extend(js(fb, ROWS_JS) or []) or got, 25)
+    return got
+
+
+def finish_draft(fb, cid, title, visibility):
+    """Mo ban nhap trung tieu de (tab Shorts / Video) va xuat ban. True neu da bam Xuat ban."""
+    name = {"public": "PUBLIC", "unlisted": "UNLISTED", "private": "PRIVATE"}[visibility]
+    for tab in ("short", "upload"):
+        rows = studio_rows(fb, cid, tab)
+        idx = next((i for i, r in enumerate(rows) if r["draft"] and r["title"] == title), -1)
+        if idx < 0:
+            continue
+        if not js(fb, """(i) => { const r = document.querySelectorAll('ytcp-video-row')[i];
+                const b = r && [...r.querySelectorAll('ytcp-button, button, a')]
+                    .find(x => /Chỉnh sửa bản nháp|Edit draft/i.test(x.innerText || ''));
+                if (!b) return false; b.click(); return true; }""", idx):
+            return False
+        # the ytcp-uploads-dialog tu no khong co kich thuoc -> cho nut Tiep / Xuat ban cua hop thoai hien ra
+        if not wait_for(lambda: js(fb, f"""() => [...document.querySelectorAll('{DIALOG} #next-button, {DIALOG} #done-button')]
+                .some(b => b.offsetParent)"""), 30):
+            log(f"Khong mo duoc ban nhap '{title}'")
+            return False
+        time.sleep(3)
+        for _ in range(5):  # toi buoc Che do hien thi (cho kiem tra xong neu nut Tiep con khoa)
+            if click(fb, f"tp-yt-paper-radio-button[name={name}]"):
+                break
+            click(fb, f"{DIALOG} #next-button")
+            time.sleep(4)
+        else:
+            return False
+        time.sleep(1)
+        click_wait(fb, f"{DIALOG} #done-button", what="nut Xuat ban (ban nhap)")
+        wait_for(lambda: not js(fb, f"() => !!document.querySelector('{DIALOG} tp-yt-paper-dialog[opened]')"), 60)
+        time.sleep(10)
+        click(fb, "tp-yt-paper-dialog ytcp-button, ytcp-dialog ytcp-button, [role=dialog] button", ["Đóng", "Close"])
+        return True
+    return False
+
+
+def published_state(fb, cid, vid, title):
+    """'ok' (co dong co link video) | 'draft' (chi co ban nhap trung tieu de) | '' (khong thay)."""
+    draft = False
+    for tab in ("short", "upload"):
+        rows = studio_rows(fb, cid, tab)
+        # khong doc duoc ID trong hop thoai: dong da xuat ban (co link) trung tieu de
+        if any(r["id"] and (r["id"] == vid if vid else r["title"] == title) for r in rows):
+            return "ok"
+        draft = draft or any(r["draft"] and r["title"] == title for r in rows)
+    return "draft" if draft else ""
+
+
+def verify_published(fb, cid, vid, title, visibility):
+    """2026-11-26: tiemcuoi3d (Muse4) 8 video bao 'Da xuat ban' nhung nam lai BAN NHAP rieng tu (YouTube chua bat dau
+    xu ly SD luc bam Xuat ban, tab dong ngay sau do) -> AutoPost ghi XONG + xoa file ma kenh khong co bai. Kiem tra
+    trong Studio; con la ban nhap thi mo ban nhap xuat ban lai; van khong duoc -> loi (khong bao XONG)."""
+    time.sleep(8)
+    for attempt in range(3):
+        state = published_state(fb, cid, vid, title)
+        if state == "ok":
+            return True
+        if state == "draft":
+            log(f"Video van la BAN NHAP sau khi bam Xuat ban -> mo ban nhap xuat ban lai (lan {attempt + 1})")
+            shot(fb, "yt_still_draft")
+            finish_draft(fb, cid, title, visibility)
+        else:  # Studio chua liet ke (vua tai len): cho them
+            time.sleep(20)
+    return published_state(fb, cid, vid, title) == "ok"
 
 
 def thumbs_only(fb, video_id, thumbs):
@@ -334,6 +557,13 @@ def thumbs_only(fb, video_id, thumbs):
     result = set_thumbnails(fb, thumbs)
     log(f"Thumbnail: {result}")
     if result.startswith("KHONG"):
+        return EXIT_ERROR
+    # Kenh chua xac minh SDT: Studio lang le bo qua anh tai len (khong hop thoai) -> nut Luu van tat. Truoc day van
+    # bao "1 thumbnail" du anh khong duoc dat (13/11 Muse10).
+    if js(fb, """() => { const b = document.querySelector('ytcp-button#save');
+            return !b || b.hasAttribute('disabled') || b.getAttribute('aria-disabled') === 'true'; }"""):
+        shot(fb, "yt_thumbs_not_applied")
+        log("Thumbnail KHONG duoc nhan (nut Luu van tat): " + LOCKED_HINT)
         return EXIT_ERROR
     click(fb, "ytcp-button#save, #save", None)
     time.sleep(5)
@@ -404,6 +634,7 @@ def run(a):
                 open_upload(fb, cid, a.expect_channel.lstrip("@"))
                 upload_video(fb, str(video))
                 log(f"Da chon video {video.name}")
+                check_daily_limit(fb)
                 set_rich_text(fb, TITLE_BOX, title)
                 if desc:
                     set_rich_text(fb, DESC_BOX, desc)
@@ -433,7 +664,13 @@ def run(a):
                     log("--no-post: dung o buoc Che do hien thi (video da tai len o dang ban nhap rieng tu)")
                     return EXIT_OK
                 log(f"Trang thai tai len: {wait_checks(fb)}")
-                url = publish(fb, a.visibility)
+                vid = dialog_video_id(fb)
+                url = publish(fb, a.visibility) or (f"https://youtu.be/{vid}" if vid else "")
+                log(f"Da bam xuat ban ({a.visibility}), id {vid or '?'} -> kiem tra trong Studio")
+                if not verify_published(fb, cid, vid, title, a.visibility):
+                    shot(fb, "yt_not_published")
+                    log("LOI: Studio khong thay video da xuat ban (van la ban nhap / khong co) -> KHONG bao xong")
+                    return EXIT_ERROR
                 log(f"Da xuat ban ({a.visibility})")
                 print(f"YOUTUBE_URL: {url}", flush=True)
                 return EXIT_OK
@@ -443,9 +680,18 @@ def run(a):
             except WrongAccount as e:
                 log(f"Sai kenh: {e}")
                 return EXIT_WRONG_ACCOUNT
+            except DailyLimit as e:
+                log(f"GIOI HAN: {e}")
+                shot(fb, "yt_daily_limit")
+                return EXIT_DAILY_LIMIT
             except (StepError, FoxError) as e:
                 log(f"LOI: {e}")
                 shot(fb, "yt_error")
+                try:  # loi giua chung (vd 'khong thay nut Tiep') do gioi han hang ngay -> bao dung ly do
+                    check_daily_limit(fb)
+                except DailyLimit as e2:
+                    log(f"GIOI HAN: {e2}")
+                    return EXIT_DAILY_LIMIT
                 return EXIT_ERROR
             finally:
                 close_work_tab(fb)

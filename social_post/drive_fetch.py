@@ -27,10 +27,13 @@ from pathlib import Path
 from urllib.parse import quote
 
 import fox_common
+import net_slot
+import queue_dirs
 from fox_common import FoxError, FoxProfileBrowser, log
 from fanpage_jobs import DATA_DIR, ROOT_DIR
 
-QUEUE_DIR = Path(os.environ.get("SOCIAL_QUEUE_DIR") or ROOT_DIR / "Videos" / "downloads" / "social_queue").resolve()
+# o chinh / o du phong (queue_dirs.py): doc 1 lan luc khoi dong, doi o thi bot khoi dong lai app (2026-11-23)
+QUEUE_DIR = queue_dirs.active()
 VIDEO_EXT = (".mp4", ".mov", ".webm", ".mkv", ".m4v")
 STATUS_FILE = DATA_DIR / "auto_post_status.json"
 DOWNLOAD_TIMEOUT = 20 * 60
@@ -97,10 +100,57 @@ def search(fb: FoxProfileBrowser, query: str) -> list[dict]:
     return sorted(exact or found, key=lambda r: r["name"])
 
 
+def name_key(name: str) -> str:
+    """Khoa so ten file: 'LONG TAM Tap 9 - Phu de cung (3).mp4' -> 'long-tam-tap-9-phu-de-cung-3'."""
+    return os.path.splitext(slug(name))[0]
+
+
+def same_file(downloaded: str, key: str) -> bool:
+    """File tai ve la ban cua file Drive co khoa `key` (chap nhan duoi ' (1)' Firefox them khi trung ten)."""
+    return bool(re.fullmatch(re.escape(key) + r"(?:-\d+)?", name_key(downloaded)))
+
+
+NAME_JS = """() => { const m = document.querySelector('meta[property="og:title"]');
+  if (m && m.content) return m.content;
+  const t = document.title || ''; return t.endsWith(' - Google Drive') ? t.slice(0, -15) : null; }"""
+
+
+def drive_name(fb: FoxProfileBrowser, file_id: str) -> str:
+    """Ten that cua file tren Drive (doc trang xem file, tren tab hien hanh cua script)."""
+    try:  # qua proxy trang Drive co the tai > 30s: ten (og:title) co tu som, khong cho tai xong
+        fb.navigate(f"https://drive.google.com/file/d/{file_id}/view", wait_until="commit")
+    except FoxError as e:
+        if e.status not in (400, 422):
+            raise
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        try:
+            if "accounts.google.com" in fb.url():
+                raise fox_common.NotLoggedIn("Drive chua dang nhap")
+            name = (fox_common.eval_retry(fb, NAME_JS) or "").strip()
+            if name:
+                return name
+        except FoxError as e:
+            if e.status not in (400, 422):
+                raise
+        time.sleep(2)
+    return ""
+
+
 def fetch(fb: FoxProfileBrowser, file_id: str, name: str, profile: str) -> Path:
     dl = download_dir(fb)
     before = {p.name for p in dl.glob("*")} if dl.is_dir() else set()
     open_tab(fb, "about:blank")
+    # Thu muc tai ve dung chung moi profile: chi nhan file mang dung ten tren Drive. Truoc day tai bang link (khong
+    # ten) nhan bat ky video moi nao -> 13/11 Muse8 nhat nham tap Long Tam ma Muse9 tai cung luc; con --name do Muse
+    # dat ('long-tam-tap-9-phu-de.mp4') khong khop ten Drive ('LONG TAM Tap 9 - ...') nen cho het gio, tai lap.
+    real = drive_name(fb, file_id)
+    if not real:
+        raise RuntimeError("Khong doc duoc ten file tren Drive (link sai / file da xoa / khong co quyen xem?)")
+    print("DRIVE_NAME " + real, flush=True)
+    if name and name_key(name) != name_key(real):
+        log(f"Ten tren Drive '{real}' khac ten duoc bao '{name}'")
+    name = real
     try:
         fb.navigate(f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t")
     except FoxError as e:
@@ -118,13 +168,14 @@ def fetch(fb: FoxProfileBrowser, file_id: str, name: str, profile: str) -> Path:
     except FoxError as e:
         if e.status not in (400, 422):
             raise
-    stem = os.path.splitext(name)[0] if name else ""
-    log(f"Dang tai {name or file_id} vao {dl}")
+    key = name_key(name)
+    log(f"Dang tai {name} ({file_id}) vao {dl}")
     deadline, last = time.time() + DOWNLOAD_TIMEOUT, None
     while time.time() < deadline:
         time.sleep(3)
+        # Firefox them " (1)", doi ky tu cam trong ten: so bang khoa ASCII (khong nhan 'Tap 10' khi tai 'Tap 1')
         new = [p for p in dl.glob("*") if p.name not in before and p.is_file()
-               and p.suffix.lower() in VIDEO_EXT and (not stem or p.name.startswith(stem))]
+               and p.suffix.lower() in VIDEO_EXT and same_file(p.name, key)]
         if new:
             got = max(new, key=lambda p: p.stat().st_mtime)
             size = got.stat().st_size
@@ -135,8 +186,9 @@ def fetch(fb: FoxProfileBrowser, file_id: str, name: str, profile: str) -> Path:
         raise RuntimeError(f"Qua {DOWNLOAD_TIMEOUT // 60} phut chua tai xong")
     folder = QUEUE_DIR / profile
     folder.mkdir(parents=True, exist_ok=True)
-    dest = folder / slug(name or got.name)
-    if dest.exists() or any((folder / sub).glob(f"*_{dest.name}") for sub in ("done", "failed")
+    dest = folder / slug(name)
+    # glob() tra generator (luon "dung"): phai hoi tung thu muc co file khop that khong
+    if dest.exists() or any(any((folder / sub).glob(f"*_{dest.name}")) for sub in ("done", "failed")
                             if (folder / sub).is_dir()):
         raise FileExistsError(f"{dest.name} da co trong hang doi / da dang cua {profile}")
     tmp = dest.with_name(dest.name + ".part")  # chep xong moi doi ten: AutoPost khong lay file dang chep do
@@ -151,7 +203,8 @@ def main() -> int:
     ap.add_argument("--profile", required=True)
     ap.add_argument("--search")
     ap.add_argument("--get", help="Drive file id")
-    ap.add_argument("--name", default="", help="Ten file tren Drive (dat ten trong hang doi)")
+    ap.add_argument("--name", default="", help="Ten file nguoi gui bao (chi de doi chieu; tai va dat ten theo ten that "
+                                               "tren Drive, in ra dong DRIVE_NAME)")
     ap.add_argument("--wait-busy", type=int, default=600, help="Cho AutoPost xong viec tren profile toi da (giay)")
     a = ap.parse_args()
     if not (a.search or a.get):
@@ -163,6 +216,19 @@ def main() -> int:
             log(f"AutoPost dang dung trinh duyet cua {a.profile}: {autopost_on(a.profile)}")
             return EXIT_BUSY
         time.sleep(10)
+    # Tai video ve trong luc AutoPost dang tai len (profile khac) lam ca 2 nghen mang: xin kenh chung (net_slot.py)
+    slot = net_slot.acquire(f"drive_fetch {a.profile}", max(0.0, deadline - time.time()),
+                            lambda h: log(f"Cho kenh mang ({h.get('who') or '?'})"))
+    if not slot:
+        log("Kenh mang van ban (AutoPost / doc so lieu dang chay)")
+        return EXIT_BUSY
+    try:
+        return _run(a)
+    finally:
+        net_slot.release(slot)
+
+
+def _run(a) -> int:
     busy = busy_file(a.profile)
     busy.write_text(json.dumps({"pid": os.getpid(), "at": time.time()}), encoding="utf-8")
     fb = FoxProfileBrowser(a.profile, log=log)

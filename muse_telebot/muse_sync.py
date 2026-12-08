@@ -172,10 +172,16 @@ MESSAGES_JS = r"""() => {
   // hay khung dinh kem. Kiem tra 2026-10-29.
   // Link kho cong khai cua Muse (https://muse.ai/files/.../ten.mp4) tai thang duoc, khong can dang nhap: gui kem file.
   // Kiem tra 2026-11-04.
+  // Link tran (<a href> dung rieng giua 2 khoi chu, ngoai markdown va ngoai widget): Muse10 2026-12-01 gui link video
+  // "kho-ca-sau-quan-ba-bay.mp4" kieu nay, bot bo mat link (Telegram chi nhan chu, khong tai video).
+  const within = (a, sel) => { const x = a.closest(sel); return !!x && item.contains(x) && x !== item; };
+  const bare = a => !within(a, mdSel) && !within(a, '[data-pel-impression]') && !within(a, '[data-copy-exclude]');
   const linked = [];
-  for (const a of item.querySelectorAll('[data-pel-impression="chat_widget_impression"] a[href]')) {
+  for (const a of [...item.querySelectorAll('[data-pel-impression="chat_widget_impression"] a[href]'),
+                   ...[...item.querySelectorAll('a[href]')].filter(bare)]) {
     if (!/^https?:/.test(a.href) || a.closest('[data-testid^="hatch-chat-attachment-presentation-"]')) continue;
-    const name = ((a.querySelector('p[title]') || a).getAttribute('title') || a.innerText.split('\n')[0] || '').trim();
+    let name = ((a.querySelector('p[title]') || a).getAttribute('title') || a.innerText.split('\n')[0] || '').trim();
+    if (name === a.href || /^https?:\/\//.test(name)) name = '';  // link tran: chu chinh la URL
     // Link ngoai Muse boc qua trang chuyen huong cua Meta (l.meta.ai/?u=<link that>&h=<ma>, VD bai Threads vua dang):
     // lay link that, va in ro URL (chi chu gan link an thi tren Telegram trong nhu khong co link). Kiem tra 2026-11-06.
     let url = a.href;
@@ -401,10 +407,15 @@ def lock_for(profile):
         return lock
 
 
+# Profile cua FoxProfile KHONG phai Muse (khong topic, khong doi, khong dong bo): profile "Download" chi de bot tai ho
+# (media_fetch.py). 2026-12-03 no dang nhap muse.ai -> sync_topics tao topic "Download" va coi nhu 1 Muse.
+NOT_MUSE = {os.environ.get("MEDIA_FETCH_PROFILE", "Download").casefold()}
+
+
 def fox_profiles():
-    """Ten cac profile dang co trong FoxProfile."""
+    """Ten cac profile Muse dang co trong FoxProfile (bo profile khong phai Muse, xem NOT_MUSE)."""
     listed = FoxProfileBrowser("", log=logger.debug)._call("GET", "/profiles", timeout=15).json()["profiles"]
-    return [p["name"] for p in listed]
+    return [p["name"] for p in listed if p["name"].casefold() not in NOT_MUSE]
 
 
 def open_chat(fox, url, refresh=False):
@@ -421,9 +432,14 @@ def open_chat(fox, url, refresh=False):
 
 
 def chat_browser(chat):
-    """FoxProfileBrowser tro vao tab cua chat (tab da mo luc gui tin), chi de doc trang thai."""
+    """FoxProfileBrowser tro vao tab cua chat (tab da mo luc gui tin). Trinh duyet dang tat (bot tat luc Muse ranh de
+    giam RAM, hoac FoxProfile vua khoi dong lai) thi mo lai va mo tab chat truoc: viec cua bot khong con loi
+    "Browser is not running" (2026-11-27 sau khi khoi dong lai FoxProfile: moi viec loi 409 suot 5 phut)."""
     fox = FoxProfileBrowser(chat["profile"], log=logger.info)
     fox.profile_exists()
+    if not fox._status_running():
+        logger.info(f"{chat['profile']}: trinh duyet dang tat -> mo lai de lam viec")
+        return open_chat(fox, chat["url"])
     fox.tab = chat["url"]
     return fox
 
@@ -542,7 +558,33 @@ def fetch_file(fox, message_id, name, label=""):
 _restarted = {}  # profile -> luc khoi dong lai gan nhat
 
 
+NET_SLOT_FILE = HERE.parent / "social_post" / "data" / "net_slot.json"
+NET_SLOT_MAX_SECONDS = 75 * 60  # = social_post/net_slot.MAX_HOLD_SECONDS
+
+
+def posting_on(profile):
+    """AutoPost dang dang bai tren trinh duyet cua profile (data/net_slot.json "who": "auto_post <p>/<file> ->
+    <dich>[@<holder>]"; kenh cua Muse khac dang bang trinh duyet holder)."""
+    try:
+        slot = json.loads(NET_SLOT_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(slot, dict) or time.time() - float(slot.get("at") or 0) > NET_SLOT_MAX_SECONDS:
+        return False
+    who = str(slot.get("who") or "")
+    if not who.startswith("auto_post "):
+        return False
+    src, _, dest = who[len("auto_post "):].partition(" -> ")
+    browser = dest.rpartition("@")[2] if "@" in dest else src.partition("/")[0]
+    return browser == profile
+
+
 def can_restart(profile):
+    # 2026-11-25: Muse1 (PM, giu Page An Nhien) -- bot gui PM khong duoc, khoi dong lai trinh duyet giua luc AutoPost
+    # dang tai video len -> bai dang hong ("Browser is not running"). Dang dang bai thi khong khoi dong lai.
+    if posting_on(profile):
+        logger.warning(f"{profile}: AutoPost dang dang bai tren trinh duyet nay -> khong khoi dong lai")
+        return False
     return time.time() - _restarted.get(profile, 0) >= RESTART_GAP_SECONDS
 
 
@@ -580,6 +622,38 @@ def _upload_config_error(e):
     return isinstance(e, FoxError) and e.status == 400 and any(k in e.detail.lower() for k in UPLOAD_CONFIG_ERRORS)
 
 
+# Khung file trong o chat (co nut bo file): luc Muse dang xu ly file, khung co [role=status] ("Processing
+# attachment") va nut Send bi khoa -> Enter khong gui, chu nam lai trong o chat. Kiem tra 2026-12-05 tren Muse2:
+# video 42 MB xu ly ~3.5 s. Truoc do bot bam Enter khi file chua xong: T185 / T191 "o chat chua duoc xoa" 4 lan,
+# T192 Muse8 tin len Muse nhung video nam lai trong o chat (lan gui sau di kem tin khac).
+ATTACH_READY_SECONDS = 120
+ATTACH_REMOVE = 'button[data-pel-click="chat_remove_attachment_click"]'
+ATTACH_PROCESSING_JS = """() => [...document.querySelectorAll('%s')].map(b => b.parentElement && b.parentElement.parentElement)
+  .filter(c => c && c.querySelector('[role="status"]'))
+  .map(c => ((c.querySelector('[title]') || {}).title || '?'))""" % ATTACH_REMOVE
+ATTACH_CLEAR_JS = """() => { const b = [...document.querySelectorAll('%s')]; b.forEach(x => x.click());
+  return b.length; }""" % ATTACH_REMOVE
+
+
+def wait_attachments(fox, seconds=ATTACH_READY_SECONDS):
+    """Cho Muse xu ly xong cac file vua chon vao o chat. Tra ve ten cac file van dang xu ly khi het gio ([] = xong)."""
+    deadline = time.time() + seconds
+    while True:
+        busy = fox.evaluate(ATTACH_PROCESSING_JS) or []
+        if not busy or time.time() >= deadline:
+            return busy
+        time.sleep(1)
+
+
+def clear_attachments(fox):
+    """Bo cac file con nam trong o chat (sot lai tu lan gui truoc) de khong di kem nham tin nay."""
+    n = fox.evaluate(ATTACH_CLEAR_JS) or 0
+    if n:
+        logger.warning(f"{fox.profile}: bo {n} file con sot trong o chat truoc khi gui")
+        time.sleep(1)
+    return n
+
+
 def upload_files(fox, files):
     for f in files:  # tung file mot: input file cua muse co the khong cho chon nhieu file 1 lan
         # Duong dan tuyet doi: FoxProfile (trinh duyet) chay o thu muc khac, duong dan tuong doi se tro sai cho
@@ -594,6 +668,12 @@ def upload_files(fox, files):
                 raise UploadError(f"FoxProfile khong nhan file {path}: {e.detail}") from e
             raise
         time.sleep(min(UPLOAD_MAX_WAIT_SECONDS, 3 + os.path.getsize(path) / 1048576))  # cho muse upload file xong
+    if files:
+        stuck = wait_attachments(fox)
+        if stuck:  # Muse khong xu ly duoc file: Send khoa mai, gui lai / khoi dong lai cung vay
+            clear_attachments(fox)
+            raise UploadError(f"Muse xu ly file {', '.join(stuck)} qua {ATTACH_READY_SECONDS}s chua xong "
+                              f"(file loi hoac Muse khong nhan loai file nay)")
 
 
 def check_upload(folder, profiles):
@@ -698,6 +778,7 @@ def try_send(chat, text, files, refresh, seen=None, base=None):
     if seen is not None:
         seen.clear()
         seen.update(before)
+    clear_attachments(fox)
     upload_files(fox, files)
     if text:
         fox.type_into(MUSE_INPUT, text)  # fill(): xuong dong trong text khong bi coi la Enter

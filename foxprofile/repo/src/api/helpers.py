@@ -44,6 +44,10 @@ def profile_response(profile: Profile, bl: IBrowserLauncher) -> ProfileResponse:
         auto_post_fanpage=profile.auto_post_fanpage,
         auto_post_tiktok=profile.auto_post_tiktok,
         auto_post_youtube=profile.auto_post_youtube,
+        video_delivery=profile.video_delivery,
+        auto_post_proxy=profile.auto_post_proxy,
+        post_direct=list(profile.post_direct),
+        proxy_bypass=profile.proxy_bypass,
         data_dir=os.path.join(os.getcwd(), DATA_DIR, profile.name),
         is_running=bl.is_running(profile.name),
     )

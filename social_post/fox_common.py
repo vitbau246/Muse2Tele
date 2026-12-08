@@ -110,6 +110,16 @@ def open_work_tab(fb: FoxProfileBrowser) -> None:
         fb.tab = None
 
 
+def renew_work_tab(fb: FoxProfileBrowser) -> None:
+    """Tab lam viec ket (Facebook dung mai o man logo sau khi chuyen tu cach, 2026-11-17): tai lai van ket, tab moi
+    thi tai trong vai giay -> dong tab cu, mo tab moi."""
+    if getattr(fb, "tab", None) is None:
+        return
+    log("Tab lam viec bi ket: mo tab moi")
+    close_work_tab(fb)
+    open_work_tab(fb)
+
+
 def close_work_tab(fb: FoxProfileBrowser) -> None:
     index, fb.tab = fb.tab, None
     if index is None:

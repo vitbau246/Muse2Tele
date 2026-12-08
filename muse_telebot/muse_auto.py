@@ -22,10 +22,15 @@ INTERVAL_SECONDS = 5
 # Nut chinh khong phai luc nao cung ghi "Allow": nhieu yeu cau dung nhan theo viec (vd "Edit bio" / "Don't change" khi
 # sua bio Instagram, 2026-11-12). Khi do nhan dien the duyet qua nut menu "More allow options" canh nut chinh
 # (data-pel-click ...approval_allow_options..., khong phu thuoc ngon ngu).
+# Co the khong co menu do: the "Allow Muse to add a link to your Instagram profile?" (Muse1 2026-11-27) chi co
+# "Add link" / "Don't change" -> nhan dien them qua nut tu choi canh nut chinh (cung khung, khong phai nut chinh).
 _ALLOW_JS = """() => {
   const isCard = e => {
-    for (let p = e.parentElement, i = 0; p && i < 6; p = p.parentElement, i++)
+    for (let p = e.parentElement, i = 0; p && i < 6; p = p.parentElement, i++) {
       if (p.querySelector('[data-pel-click*="approval_allow_options"]')) return true;
+      if (i < 3 && [...p.querySelectorAll('button')].some(o => o !== e && o.offsetParent !== null
+          && !o.hasAttribute('data-hatch-approval-primary-action'))) return true;
+    }
     return false;
   };
   const b = [...document.querySelectorAll('button[data-hatch-approval-primary-action="true"]')]
@@ -95,22 +100,30 @@ def approve_once(profile, click=True):
 
 def loop(profiles, notify):
     """Chay mai: moi INTERVAL_SECONDS quet cac profile (profiles() tra ve danh sach); bam duoc thi goi
-    notify(profile, mo_ta)."""
+    notify(profile, mo_ta). Khong de loi nao lam chet thread: truoc day profiles() (doc state JSON) nem loi ngoai try
+    -> thread chet im lang, moi profile het tu Allow cho toi lan restart bot (2026-11-13)."""
     while True:
         time.sleep(INTERVAL_SECONDS)
-        if not enabled():
+        try:
+            _scan(profiles, notify)
+        except Exception:
+            logger.exception("auto approve: vong quet loi")
+
+
+def _scan(profiles, notify):
+    if not enabled():
+        return
+    for profile in profiles():
+        lock = muse_sync.lock_for(profile)
+        if not lock.acquire(blocking=False):
             continue
-        for profile in profiles():
-            lock = muse_sync.lock_for(profile)
-            if not lock.acquire(blocking=False):
-                continue
-            try:
-                clicked = approve_once(profile)
-            except Exception as e:
-                logger.warning(f"auto approve {profile}: {type(e).__name__}: {e}")
-                continue
-            finally:
-                lock.release()
-            if clicked:
-                logger.info(f"Auto Allow {profile}: {clicked}")
-                notify(profile, clicked)
+        try:
+            clicked = approve_once(profile)
+        except Exception as e:
+            logger.warning(f"auto approve {profile}: {type(e).__name__}: {e}")
+            continue
+        finally:
+            lock.release()
+        if clicked:
+            logger.info(f"Auto Allow {profile}: {clicked}")
+            notify(profile, clicked)

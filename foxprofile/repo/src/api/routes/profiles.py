@@ -12,6 +12,7 @@ from ...core.logging import get_logger
 from ...models.profile import ENGINES
 from ...services.browser import chrome_prefetch, cookies, fingerprint
 from ...services.browser.launcher import ProfileBusyError
+from ...services.browser.post_bypass import parse_domains
 from ...services.proxy.geo_check import check_geo
 from ...utils.validation import (
     validate_locale,
@@ -108,6 +109,7 @@ def create_profile(
         if not valid:
             raise HTTPException(status_code=400, detail=msg)
 
+    _require_domains(body.proxy_bypass)
     if not pm.add_profile(
         body.name,
         body.proxy or "",
@@ -117,7 +119,16 @@ def create_profile(
         body.engine,
     ):
         raise HTTPException(status_code=409, detail="Profile already exists")
-    pm.set_auto_post(body.name, body.auto_post_fanpage, body.auto_post_tiktok, body.auto_post_youtube)
+    pm.set_auto_post(
+        body.name,
+        body.auto_post_fanpage,
+        body.auto_post_tiktok,
+        body.auto_post_youtube,
+        body.video_delivery,
+        body.auto_post_proxy,
+        body.proxy_bypass,
+        body.post_direct,
+    )
 
     logger.info("API created profile: %s", body.name)
     if body.engine == "chrome":
@@ -184,17 +195,31 @@ def update_profile(
         valid, msg = validate_proxy_format(new_proxy)
         if not valid:
             raise HTTPException(status_code=400, detail=msg)
+    _require_domains(supplied.get("proxy_bypass"))
 
     if not pm.update_profile(
         name, new_name, new_proxy or "", new_os, new_timezone or None, new_locale or None
     ):
         raise HTTPException(status_code=409, detail="Update failed (name conflict?)")
-    if {"auto_post_fanpage", "auto_post_tiktok", "auto_post_youtube"} & set(supplied):
+    post_keys = {
+        "auto_post_fanpage",
+        "auto_post_tiktok",
+        "auto_post_youtube",
+        "video_delivery",
+        "auto_post_proxy",
+        "post_direct",
+        "proxy_bypass",
+    }
+    if post_keys & set(supplied):
         pm.set_auto_post(
             new_name,
             supplied.get("auto_post_fanpage"),
             supplied.get("auto_post_tiktok"),
             supplied.get("auto_post_youtube"),
+            supplied.get("video_delivery"),
+            supplied.get("auto_post_proxy"),
+            supplied.get("proxy_bypass"),
+            supplied.get("post_direct"),
         )
 
     logger.info("API updated profile: %s -> %s", name, new_name)
@@ -316,6 +341,13 @@ def import_profile(
         bus.emit()
         return ImportResponse(success=True, profile_name=result)
     return ImportResponse(success=False, error=result)
+
+
+def _require_domains(text: str | None) -> None:
+    """400 when the extra bypass list holds something that is not a domain."""
+    bad = parse_domains(text)[1]
+    if bad:
+        raise HTTPException(status_code=400, detail=f"Not a domain: {', '.join(bad)[:120]}")
 
 
 def _require_stopped(name: str, bl: IBrowserLauncher, action: str) -> None:

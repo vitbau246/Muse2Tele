@@ -254,6 +254,84 @@ def step_page_id(profile: str, cfg_path: Path, before: set[str]) -> str:
     return asset
 
 
+def mapped_entry(profile: str) -> dict:
+    try:
+        return (fox("GET", "/settings/post-map").get("profiles") or {}).get(profile) or {}
+    except (RuntimeError, requests.RequestException):
+        return {}
+
+
+def step_fb_edit(profile: str, cfg_path: Path, entry: dict, dry: bool, page_id: str = "") -> str:
+    """Tai cho: doi anh dai dien, anh bia, tieu su Trang page_id (mac dinh Trang dau tien trong Bang dang bai; ten
+    Trang giu nguyen)."""
+    pages = entry.get("fanpages") or []
+    if page_id:
+        pages = [p for p in pages if str(p.get("id")) == str(page_id)]
+        if not pages:
+            raise RuntimeError(f"Trang {page_id} khong thuoc {profile} trong Bang dang bai")
+    if not pages:
+        raise RuntimeError("Bang dang bai chua co Trang Facebook")
+    c = reload(cfg_path)["facebook"]
+    if c.get("edited"):
+        return "da sua truoc"
+    page = pages[0]
+    code, out = run(["fb_page_edit.py", "--profile", profile, "--page", str(page["id"]), "--name", page.get("name", ""),
+                     "--avatar", str(ROOT / c["avatar"]), "--cover", str(ROOT / c["cover"]), "--bio", c["bio"]]
+                    + (["--dry-run"] if dry else []), 1200)
+    found = re.findall(r"FB_EDIT_RESULT=(\{.*\})", out)
+    res = json.loads(found[-1]) if found else {}
+    if code != 0 or not res or res.get("error"):
+        raise RuntimeError(f"sua Trang {page.get('name') or page['id']} loi: {res.get('error') or res or f'ma {code}'}")
+    if not dry:
+        data = reload(cfg_path)
+        data["facebook"]["edited"] = datetime.now().isoformat("T", "minutes")
+        save(cfg_path, data)
+    return f"{res.get('page', page.get('name', ''))}: " + ", ".join(f"{k} {v}" for k, v in res.items()
+                                                                     if k in ("avatar", "cover", "bio"))
+
+
+def step_yt_inplace(profile: str, cfg_path: Path, entry: dict, keep_name: bool, dry: bool, handle: str = "") -> str:
+    """Tai cho: kenh YouTube trong Bang dang bai (hoac handle: 1 kenh cu the cua tai khoan) -> ten + handle moi (tru
+    keep_name) + anh + mo ta."""
+    handle = (handle or entry.get("youtube") or "").lstrip("@")
+    if not handle:
+        raise RuntimeError("Bang dang bai chua co kenh YouTube")
+    data = reload(cfg_path)
+    if data["youtube"].get("edited"):
+        return "@" + data["youtube"].get("handle", handle)
+    if dry:
+        return f"dry-run (@{handle})"
+    code, out = run(["create_channels.py", "--profile", profile, "--config", str(cfg_path), "--channel", handle]
+                    + (["--keep-name"] if keep_name else []), 1500)
+    if code != 0:
+        raise RuntimeError(f"sua kenh YouTube @{handle} loi (ma {code}): {out.strip().splitlines()[-1][-160:] if out.strip() else ''}")
+    data = reload(cfg_path)
+    new = handle if keep_name else data["youtube"].get("handle", handle).lstrip("@")
+    data["youtube"].update(handle=new, edited=datetime.now().isoformat("T", "minutes"))
+    save(cfg_path, data)
+    return "@" + new
+
+
+def step_post_map_rename(profile: str, platform: str, old: str, new: str) -> dict:
+    """Rebrand tai cho doi handle: thay dung kenh cu bang kenh moi trong Bang dang bai (giu cac kenh khac cua profile;
+    route / tag cua kenh cu FoxProfile tu chuyen sang kenh moi). Kenh chua co trong bang: khong doi gi."""
+    current = fox("GET", "/settings/post-map").get("profiles") or {}
+    entry = dict(current.get(profile) or {})
+    if platform == "youtube":
+        handles = [entry.get("youtube") or ""] + list(entry.get("youtube_more") or [])
+        if old.lower() not in [h.lower() for h in handles]:
+            return {"skip": f"@{old} không có trong Bảng đăng bài"}
+        handles = [new if h.lower() == old.lower() else h for h in handles if h]
+        entry["youtube"], entry["youtube_more"] = handles[0], handles[1:]
+    elif platform == "tiktok":
+        if (entry.get("tiktok") or "").lower() != old.lower():
+            return {"skip": f"@{old} không có trong Bảng đăng bài"}
+        entry["tiktok"] = new
+    current[profile] = entry
+    fox("PUT", "/settings/post-map", json={"profiles": current})
+    return entry
+
+
 def step_post_map(profile: str, page_id: str, yt_handle: str, tiktok: str) -> dict:
     current = fox("GET", "/settings/post-map").get("profiles") or {}
     entry = dict(current.get(profile) or {"max_per_day": 0, "hours": "", "caption_lang": ""})
@@ -277,7 +355,23 @@ def main() -> int:
     ap.add_argument("--daily", action="store_true",
                     help="dot tao kenh hang ngay: chi tao Trang FB + kenh YT moi (cau hinh trong kit-dir), khong doi "
                          "TikTok / Bang dang bai / Tu dong dang, ghi vao data/channels/<profile>.daily.json")
+    ap.add_argument("--in-place", action="store_true",
+                    help="KHONG tao kenh moi: sua Trang / kenh YouTube / TikTok dang co trong Bang dang bai (thu chu de); "
+                         "khong doi Tu dong dang")
+    ap.add_argument("--keep-name", action="store_true",
+                    help="voi --in-place: giu ten / handle / username, chi doi anh + tieu su + mo ta")
+    ap.add_argument("--no-facebook", action="store_true",
+                    help="khong tao Trang Facebook (profile khong tu dang Fanpage)")
+    ap.add_argument("--page-id", default="",
+                    help="voi --in-place: sua Trang nay (Page ID trong Bang dang bai) thay vi Trang dau tien; nut "
+                         "Rebrand tung kenh trong Bang dang bai (bot: data/rebrand_requests/*.json)")
+    ap.add_argument("--yt-handle", default="",
+                    help="voi --in-place: sua kenh YouTube nay (1 tai khoan Google co nhieu kenh) thay vi kenh chinh")
+    ap.add_argument("--only", default="",
+                    help="voi --in-place: chi chay cac buoc nay (vd facebook,tiktok) -- chay lai phan loi ma khong doi "
+                         "ten YouTube lan nua (gioi han 2 lan / 14 ngay)")
     a = ap.parse_args()
+    only = {x.strip() for x in a.only.split(",") if x.strip()}
     kit_dir = Path(a.kit_dir)
     kit_dir = (kit_dir if kit_dir.is_absolute() or kit_dir.exists() else ROOT / kit_dir).resolve()
     kit = brand_kit.load(kit_dir)
@@ -300,17 +394,51 @@ def main() -> int:
     imgs = prepare_images(kit_dir)
     target = kit_dir / "channels_dryrun.json" if a.dry_run else kit_dir / "channels.json" if a.daily else None
     cfg_path, _ = write_config(a.profile, kid, kit, imgs, target)
+    if a.in_place:
+        entry = mapped_entry(a.profile)
+        if a.keep_name:  # doi chu de: ten kenh chung giu nguyen
+            data = reload(cfg_path)
+            data["tiktok"].update(name="", usernames=[])
+            save(cfg_path, data)
+        want = lambda name: not only or name in only  # noqa: E731
+        if a.no_facebook:
+            result["steps"]["facebook"] = "bỏ qua (profile không tự đăng Fanpage)"
+        elif want("facebook"):
+            step("facebook", step_fb_edit, a.profile, cfg_path, entry, a.dry_run, a.page_id)
+        old_yt = (a.yt_handle or entry.get("youtube") or "").lstrip("@")
+        yt = step("youtube", step_yt_inplace, a.profile, cfg_path, entry, a.keep_name, a.dry_run,
+                  a.yt_handle) if want("youtube") else None
+        tt = step("tiktok", step_tiktok, a.profile, cfg_path, a.dry_run) if want("tiktok") else None
+        if yt and "youtube" not in result["errors"]:
+            result["channel_key"] = yt.lstrip("@") if not str(yt).startswith("dry-run") else old_yt
+        if not a.dry_run and yt and "youtube" not in result["errors"] and yt.lstrip("@").lower() != old_yt.lower():
+            step("post_map", step_post_map_rename, a.profile, "youtube", old_yt, yt.lstrip("@"))
+        if not a.dry_run and tt and "tiktok" not in result["errors"]:
+            acct = reload(cfg_path)["tiktok"]["account"]
+            result["channel_key"] = acct or entry.get("tiktok") or ""
+            if acct and entry.get("tiktok") and acct != entry.get("tiktok"):
+                step("post_map", step_post_map_rename, a.profile, "tiktok", entry["tiktok"], acct)
+        if a.page_id and want("facebook"):
+            result["channel_key"] = a.page_id
+        result["at"] = datetime.now().isoformat("T", "seconds")
+        (kit_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+        print("REBRAND_RESULT=" + json.dumps(result, ensure_ascii=False), flush=True)
+        return 1 if result["errors"] else 0
     try:
         before = {str(p.get("asset_id")) for p in
                   json.loads(fanpage_jobs.pages_cache(a.profile).read_text(encoding="utf-8"))}
     except (OSError, ValueError):
         before = set()
-    step("facebook", step_facebook, a.profile, cfg_path, a.dry_run)
+    if a.no_facebook:
+        result["steps"]["facebook"] = "bỏ qua (profile không tự đăng Fanpage)"
+        log("== facebook: bo qua (--no-facebook)")
+    else:
+        step("facebook", step_facebook, a.profile, cfg_path, a.dry_run)
     step("youtube", step_youtube, a.profile, cfg_path, a.dry_run)
     if not a.daily:
         step("tiktok", step_tiktok, a.profile, cfg_path, a.dry_run)
     if a.daily and not a.dry_run:
-        if "facebook" not in result["errors"]:
+        if "facebook" not in result["errors"] and not a.no_facebook:
             step("page_id", step_page_id, a.profile, cfg_path, before)
         data = reload(cfg_path)
         fb, yt = data["facebook"].get("created") or {}, data["youtube"].get("created") or {}

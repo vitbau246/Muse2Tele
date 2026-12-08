@@ -158,32 +158,125 @@ main { min-width: 0; padding: 26px 32px 40px; }
 .empty h2 { margin: 0 0 6px; font-size: 18px; }
 .empty p { margin: 0 auto 18px; color: var(--ink-2); max-width: 46ch; }
 
-/* Posting map */
-.modal.wide:has(.pm-card) { width: min(1060px, 100%); }
-.pm-explain { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+/* Posting map: three tabs, each one ruled table */
+.modal.pm-modal { display: flex; flex-direction: column; height: calc(100vh - 40px); }
+.modal.wide.pm-modal:not(.max) { width: min(1400px, 100%); }
+.modal.pm-modal > form { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+/* Enlarge / full screen: the dialog fills the whole window or screen, no margins */
+.modal.pm-modal.pm-zoom { position: fixed; inset: 0; width: auto; height: auto; max-height: none; border-radius: 0; }
+.modal.pm-modal:fullscreen { width: 100vw; height: 100vh; max-height: none; border-radius: 0; }
+.modal.pm-modal::backdrop { background: var(--paper); }
+.modal.pm-zoom > form > .modal-foot { border-radius: 0; }
+/* Dialogs opened while the posting map is full screen are drawn inside it (see modal()) */
+.modal.max.pm-modal > div.modal-bg, .modal.pm-modal > div.modal-bg { display: grid; flex: none; min-height: 0; }
+.pm-modal > .modal-head .head-btns { align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pm-modal > .modal-head .head-btns .icon-btn[aria-pressed] { display: none; } /* Enlarge replaces the generic maximize */
+.pm-hbtn { height: 32px; padding: 0 10px; font-size: 13px; gap: 6px; }
+.modal-body.pm-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding-top: 8px; }
+.pm-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.pm-toolbar input[type=search] { flex: 0 1 320px; height: 34px; }
+.pm-toolbar .check { margin: 0; }
+.pm-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 12px; border-bottom: 1px solid var(--rule-strong); }
+.pm-tabs [role=tab] { height: 38px; padding: 0 16px; margin-bottom: -1px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--ink-2); font-weight: 600; cursor: pointer; }
+.pm-tabs [role=tab]:hover { background: var(--paper-sunk); color: var(--ink); }
+.pm-tabs [role=tab][aria-selected=true] { background: var(--paper-raised); border-color: var(--rule-strong); color: var(--ink); box-shadow: inset 0 2px 0 var(--cover); }
+.pm-panel { flex: 1 1 0; min-height: 280px; display: flex; flex-direction: column; padding-top: 10px; }
+.pm-panel[hidden] { display: none; }
+.pm-intro { margin: 0 0 4px; font-size: 12.5px; color: var(--ink-2); max-width: 130ch; }
+.pm-explain { margin: 0 0 8px; font-size: 12.5px; color: var(--ink-2); }
 .pm-explain summary { cursor: pointer; font-weight: 600; }
-.pm-toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; position: sticky; top: 0; z-index: 2; padding: 8px 0; background: var(--paper-raised); }
-.pm-toolbar input[type=search] { flex: 1 1 200px; height: 34px; }
-.pm-card { margin-top: 12px; padding: 12px 14px 14px; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper); }
-.pm-card.idle { opacity: .78; }
-.pm-card-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.pm-name { font-size: 15px; }
-.pm-filled { font-size: 12px; color: var(--cover); }
-.pm-check { margin-left: auto; height: 30px; padding: 0 10px; font-size: 12px; }
-.pm-head-check { font-size: 12px; margin-top: 4px; }
-.pm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
-.pm-plat { padding: 8px 10px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--paper-raised); min-width: 0; }
-.pm-plat.on { border-color: var(--cover); }
-.pm-plat .field { margin-top: 6px; }
-.pm-plat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pm-tag { font-size: 11px; color: var(--ink-3); }
-.pm-plat.on .pm-tag { color: var(--cover); font-weight: 600; }
-.pm-sugg { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
-.pm-chip { height: 26px; max-width: 100%; padding: 0 9px; border-radius: 6px; border: 1px solid var(--rule-strong); background: var(--paper); cursor: pointer; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pm-chip:hover { border-color: var(--cover); }
-.pm-line { font-size: 12px; margin-top: 4px; color: var(--ink-2); overflow-wrap: anywhere; }
+.pm-explain p { margin: 4px 0 0; max-width: 130ch; }
+.pm-wrap { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--rule-strong); border-radius: 10px; background: var(--paper-raised); }
+.pm-grid { width: 100%; min-width: 1100px; border-collapse: collapse; font-size: 13px; }
+.pm-grid.proxy { min-width: 760px; }
+.pm-grid.stats { min-width: 1340px; }
+.pm-colgrip { position: absolute; top: 0; right: -5px; z-index: 3; width: 10px; height: 100%; cursor: col-resize; touch-action: none; }
+.pm-colgrip::after { content: ""; position: absolute; left: 4px; top: 22%; bottom: 22%; width: 2px; border-radius: 1px; background: var(--rule-strong); }
+.pm-colgrip:hover::after, .pm-colgrip.on::after { background: var(--act); }
+.pm-grid.sized { table-layout: fixed; min-width: 0; }
+.pm-grid.sized th, .pm-grid.sized td { min-width: 0; overflow: hidden; overflow-wrap: anywhere; }
+.pm-rb { margin-top: 6px; }
+.pm-grid th, .pm-grid td { padding: 8px 10px; border: 1px solid var(--rule); text-align: left; vertical-align: top; }
+.pm-grid tr > :first-child { border-left: 0; }
+.pm-grid tr > :last-child { border-right: 0; }
+.pm-grid thead th { position: sticky; top: 0; z-index: 2; border-top: 0; background: var(--paper-sunk); box-shadow: inset 0 -1px 0 var(--rule-strong); color: var(--ink-2); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pm-grid thead th[title] > span { text-decoration: underline dotted var(--ink-3); text-underline-offset: 3px; cursor: help; }
+.pm-grid thead small { display: block; font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.pm-grid tbody th { font-weight: 400; }
+.pm-grid tbody.pm-src:hover > tr.pm-main > *, .pm-grid.proxy tbody tr:hover > *, .pm-grid.stats tbody tr:hover > * { background: var(--paper); }
+.pm-grid .w-prof { min-width: 210px; }
+.pm-grid .w-plat { min-width: 220px; }
+.pm-grid .w-num { width: 84px; }
+.pm-grid .w-hours { min-width: 120px; }
+.pm-grid .w-lang { min-width: 140px; }
+.pm-grid input:not([type=checkbox]), .pm-grid select { width: 100%; height: 32px; padding: 0 8px; font-size: 13px; background-color: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: 8px; outline: none; }
+.pm-grid select { padding-right: 30px; }
+.pm-grid.rules { min-width: 980px; }
+.pm-grid textarea { width: 100%; min-height: 32px; padding: 6px 8px; font: inherit; font-size: 13px; resize: vertical; background-color: var(--paper-raised); border: 1px solid var(--rule-strong); border-radius: 8px; outline: none; }
+.pm-name { display: block; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.pm-src.idle .pm-name { color: var(--ink-2); }
+.pm-ap { display: flex; gap: 4px; margin-top: 4px; }
+.pm-ap b { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--cover); color: var(--cover); font: 600 10.5px/1 var(--data); }
+.pm-ap b.off { border-color: var(--rule-strong); color: var(--ink-3); text-decoration: line-through; }
+.pm-acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.pm-acts .btn { height: 26px; padding: 0 8px; font-size: 12px; gap: 4px; }
+.pm-filled { display: block; font-size: 12px; color: var(--cover); margin-top: 4px; }
+.pm-filled:empty, .pm-warn:empty, .pm-rb-status:empty, .pm-off:empty { display: none; }
+.pm-warn { margin-top: 6px; font-size: 12px; color: var(--err); }
+.pm-line { font-size: 12px; margin-top: 3px; color: var(--ink-2); overflow-wrap: anywhere; }
 .pm-line.bad { color: var(--err); }
-.pm-opts .field { margin-top: 0; }
+.pm-picks { display: flex; flex-direction: column; gap: 8px; }
+.pm-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.pm-chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-width: 0; height: 26px; padding: 0 2px 0 8px; border: 1px solid var(--rule-strong); border-radius: 7px; background: var(--paper); font-size: 12px; }
+.pm-chip.typed { border-style: dashed; }
+.pm-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-holder { color: var(--ink-3); }
+.pm-x, .pm-mini { flex: none; display: inline-flex; align-items: center; justify-content: center; height: 22px; min-width: 22px; padding: 0 5px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-3); cursor: pointer; font-size: 12px; line-height: 1; white-space: nowrap; }
+.pm-x { font-size: 15px; }
+.pm-mini { border: 1px solid var(--rule-strong); color: var(--ink-2); }
+.pm-x:hover, .pm-mini:hover { background: var(--paper-sunk); color: var(--ink); }
+.pm-tags, .pm-off { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pm-pick > .pm-tags { flex-basis: 100%; padding-left: 10px; }
+.pm-off { margin-top: 6px; font-size: 12px; color: var(--ink-2); }
+.pm-tagpill { display: inline-flex; align-items: center; gap: 1px; max-width: 100%; height: 22px; padding: 0 1px 0 7px; border-radius: 11px; border: 1px solid var(--rule); background: var(--paper-sunk); font-size: 11.5px; font-weight: 600; }
+.pm-tagpill > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-tagpill .pm-x { height: 18px; min-width: 18px; font-size: 13px; border-radius: 9px; }
+.pm-tagpill.removed > span { color: var(--ink-3); text-decoration: line-through; }
+.pm-tagpill.added { border: 1px dashed var(--ink-3); background: var(--paper-raised); }
+.pm-tags > .pm-mini { height: 20px; font-size: 11.5px; }
+.pm-ask { display: flex; align-items: center; gap: 4px; flex-basis: 100%; margin-top: 4px; }
+.pm-grid .pm-ask input:not([type=checkbox]) { height: 28px; min-width: 120px; flex: 1; font-size: 12.5px; }
+.pm-rb-status { flex-basis: 100%; }
+.pm-add { margin-top: 6px; }
+.pm-empty { font-size: 12px; color: var(--ink-3); font-style: italic; }
+.pm-grid tr.pm-panel-row > td { background: var(--paper); }
+.pm-panel-row .box { margin: 0; max-width: 760px; }
+.pm-proxy { font-size: 12.5px; white-space: nowrap; }
+.pm-proxy.none { color: var(--ink-3); }
+.pm-grid .pm-c { text-align: center; vertical-align: middle; }
+.pm-tick { display: inline-grid; place-items: center; width: 32px; height: 32px; cursor: pointer; }
+.pm-grid td.pm-note { font-size: 12px; color: var(--ink-3); }
+/* Tab 3: channel results */
+.pm-sortbtn { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; white-space: nowrap; }
+.pm-sortbtn:hover { color: var(--ink); }
+.pm-sortmark::after { content: "↕"; color: var(--ink-3); font-weight: 400; }
+th[aria-sort=ascending] .pm-sortmark::after { content: "▲"; color: var(--ink); }
+th[aria-sort=descending] .pm-sortmark::after { content: "▼"; color: var(--ink); }
+.pm-grid.stats thead th:nth-child(n+6):nth-child(-n+8), .pm-grid.stats td:nth-child(n+6):nth-child(-n+8) { text-align: right; }
+.pm-chan { font-weight: 600; overflow-wrap: anywhere; }
+.pm-dim { color: var(--ink-3); font-size: 12px; }
+.pm-delta { display: block; font-size: 11.5px; color: var(--ink-3); }
+.pm-delta.up { color: var(--ok); }
+.pm-delta.down { color: var(--err); }
+.pm-bestcell { max-width: 220px; }
+.pm-best a, .pm-best > span:first-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm-rb-btn { height: 28px; padding: 0 10px; font-size: 12.5px; }
+@media (max-width: 640px) {
+  .pm-modal > .modal-head { flex-wrap: wrap; padding: 16px 16px 0; }
+  .pm-modal > form > .modal-body.pm-body { padding: 4px 16px 16px; }
+  .pm-modal > form > .modal-foot { padding: 12px 16px; }
+  .pm-hbtn > span { display: none; }
+}
 /* Modal */
 .modal-bg { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; padding: 20px; background: rgba(16, 38, 34, .42); animation: fade .16s ease-out; }
 .modal { width: min(500px, 100%); max-height: calc(100vh - 40px); overflow: auto; background: var(--paper-raised); border-radius: 12px; box-shadow: 0 24px 60px -12px rgba(16, 38, 34, .45), 0 2px 8px rgba(16, 38, 34, .12); animation: rise .22s var(--ease-out); }
@@ -530,10 +623,19 @@ const I18N = {
     auto_post_title: "Tự động đăng bài", auto_post_fanpage: "Tự động đăng lên fanpage Facebook", auto_post_tiktok: "Tự động đăng lên TikTok", auto_post_youtube: "Tự động đăng lên kênh YouTube",
     auto_post_hint: "Muse2Tele đăng bằng chính tài khoản đã đăng nhập trong profile này. Hãy đăng nhập Facebook / TikTok / YouTube trên trình duyệt của profile trước.",
     auto_post_off: "Không tự đăng",
+    video_delivery_chat: "Muse đính kèm video vào chat",
+    post_direct: "Không qua proxy (IP máy tính này)", post_direct_fanpage: "Facebook", post_direct_tiktok: "TikTok", post_direct_youtube: "YouTube + Google",
+    proxy_bypass: "Thêm domain không qua proxy",
+    proxy_bypass_hint: "Cách nhau bằng dấu phẩy, vd example.com, cdn.example.net (gồm cả subdomain). Các trang này luôn đi bằng IP máy tính này. Chỉ dùng khi profile có proxy. Có hiệu lực từ lần mở trình duyệt sau.",
+    post_direct_hint: "Trang được tick (mặc định cả 3) đi bằng IP máy tính này; trang bỏ tick và mọi trang khác (Muse...) vẫn qua proxy. Kênh đăng nhập ở profile này luôn đăng qua đường này, dù video đến từ profile nào. YouTube gồm cả phiên Google (cả Drive). Có hiệu lực từ lần mở trình duyệt sau.",
+    video_delivery_hint: "Bỏ tick (mặc định): khi bật tự động đăng, Muse chỉ gửi link video (link Google Drive nếu đã kết nối, chưa thì link tải tạm) và bot hiện nút Đăng / Từ chối.",
     team_button: "Đội Muse", team_title: "Đội Muse", team_sub: "Mỗi đội làm việc trong 1 nhóm Telegram riêng. Lưu vào {path}; bot áp dụng ngay.",
     team_tabs: "Các đội Muse", team_tab_chief: "chỉ huy", team_add: "Thêm đội", team_add_prompt: "Tên đội mới (mỗi đội dùng 1 nhóm Telegram riêng):", team_add_default: "Đội {n}", team_added: "Đã tạo đội {name}. Thêm bot vào 1 nhóm Telegram mới (bật Chủ đề), gõ /setup rồi chọn đội này.", team_switch_unsaved: "Bỏ các thay đổi chưa lưu của đội này?", team_section_group: "Đội và nhóm Telegram", team_name_label: "Tên đội", team_name_missing: "Hãy đặt tên đội.", team_group_linked: "Đang làm việc ở nhóm Telegram: {title}", team_group_none: "Chưa gắn nhóm Telegram", team_group_none_how: "Đội {name} chưa có nhóm Telegram: tạo nhóm mới, bật Chủ đề (Topics), thêm bot làm quản trị viên (quyền Quản lý chủ đề), gõ /setup trong nhóm rồi chọn đội này.", team_delete: "Xoá đội", team_delete_confirm: "Xoá đội {name}?\n\nProfile của đội về đội mặc định; bot ngừng dùng nhóm Telegram của đội. Việc, video mẫu và kịch bản của đội không còn hiện.", team_deleted: "Đã xoá đội {name}.", team_profiles_label: "Profile trong nhóm của đội", team_profiles_explain: "Tick profile thuộc đội này: bot tạo topic cho profile trong nhóm của đội. Mỗi profile chỉ thuộc 1 đội; profile không tick về đội mặc định.", team_profiles_default: "Đội mặc định nhận mọi profile chưa thuộc đội khác (profile mới cũng vào đây). Muốn chuyển profile sang đội khác: mở đội đó và tick profile.", team_section_lead: "Chỉ huy, gửi việc và thành viên", skill_label: "Skill (mẫu ngữ cảnh + thiết lập)", skill_explain: "Skill là gói mẫu cho 1 kiểu việc: ngữ cảnh cho chỉ huy, cho thành viên, vai trò và thiết lập đi kèm (vd quy trình làm video). Áp dụng = điền cho cả đội đang tick; sửa lại được trước khi lưu.", skill_apply: "Áp dụng", skill_reapply: "Điền lại", skill_in_use: "đang dùng", skill_free: "miễn phí", skill_installed: "đã cài", skill_tag_video: "video", skill_tag_general: "việc chung", skill_remove: "Gỡ", skill_remove_confirm: "Gỡ skill {name} khỏi máy này? Đội đang dùng vẫn giữ ngữ cảnh đã điền.", skill_install: "Cài skill từ file (.json)", skill_installed_ok: "Đã cài skill {name}.", skill_install_error: "Không cài được skill: {message}", skill_none: "Không dùng skill (tự viết ngữ cảnh)", skill_applied: "Đã điền skill {name} cho: {names}. Bấm Lưu để áp dụng.", skill_settings_label: "Thiết lập theo skill", skill_video_on: "Quy trình làm video", skill_video_on_explain: "Bot tải video mẫu từ link, đo kỹ thuật video nộp, chia bước tạo hình, nhận việc nhiều video / chia đoạn, ghi caption và đăng video đạt. Skill video tự bật; tắt cho đội làm việc khác (viết, nghiên cứu, ảnh).",
     team_mode_label: "Chế độ làm việc", team_mode_solo: "Độc lập", team_mode_solo_explain: "Mỗi Muse tự làm trong topic của mình. Bạn nhắn trực tiếp cho từng Muse.",
     team_mode_chief: "Có chỉ huy", team_mode_chief_explain: "Một Muse làm chỉ huy ở mục General của nhóm: chia yêu cầu của bạn thành việc, giao cho các Muse khác, theo dõi tiến độ và chấm chất lượng. Bạn vẫn nhắn riêng được cho từng Muse trong topic của nó.",
+    team_mode_pm: "PM giao việc", team_mode_pm_explain: "Một Muse làm PM ở mục General: chia dự án thành việc và giao cho Muse đang rảnh. Mỗi Muse chỉ nhận 1 việc một lúc, làm xong phải báo lại; PM luôn biết bao nhiêu việc đang chạy, bao nhiêu Muse rảnh, việc dư vào hàng chờ. Khi thiết lập, bot xoá dữ liệu PM + cả đội rồi cài cùng 1 bộ skill (.zip) cho từng Muse.",
+    team_tab_pm: "PM", team_pm_label: "Muse PM", team_pm_note: "PM điều phối cả đội nên nên chọn Muse không dùng cho việc khác. Thành viên là các Muse được tick bên dưới.",
+    skill_zip_label: "Bộ skill của đội (.zip)", skill_zip_explain: "Không bắt buộc. File .zip chứa skill (vd SKILL.md + tài liệu). Có file thì bot xoá dữ liệu PM và từng thành viên, gửi file này để cài, xong mới giao việc; đổi file thì cả đội được xoá dữ liệu và cài lại. Không có file thì các Muse giữ nguyên dữ liệu.", skill_zip_pick: "Chọn file .zip", skill_zip_change: "Đổi file .zip", skill_zip_none: "Chưa có file skill.", skill_zip_current: "Đang dùng: {name} ({size})", skill_zip_new: "File mới: {name} ({size}). Bấm Lưu để xoá dữ liệu và cài lại cho cả đội.", skill_zip_uploading: "Đang tải file lên…", skill_zip_missing: "Chế độ PM cần 1 file skill .zip cho cả đội.", team_pm_reset_confirm: "Thiết lập đội PM?\n\nBot XOÁ VĨNH VIỄN dữ liệu Muse (chat, file, artifact, tin trong topic) của: {names}, rồi cài bộ skill {zip} cho từng Muse. Không hoàn tác được.", team_saved_pm: "Đã lưu đội PM {name}. Bot đang xoá dữ liệu cả đội, rồi cài bộ skill cho từng Muse.",
     team_chief_label: "Muse chỉ huy", team_chief_hint: "Chọn profile", team_chief_note: "Nên chọn Muse không dùng cho việc khác: khung chat của nó dùng để điều phối cả đội.",
     team_approval_label: "Gửi việc", team_approval_manual: "Duyệt tay", team_approval_manual_explain: "Mỗi việc chỉ huy giao hiện trong General kèm nút Gửi / Bỏ. Bạn bấm Gửi thì việc mới đến Muse.",
     team_approval_auto: "Tự động", team_approval_auto_explain: "Chỉ huy giao là việc được gửi ngay (giới hạn số lần làm lại và số việc mỗi giờ ở phần dưới).",
@@ -548,8 +650,11 @@ const I18N = {
     team_reset_confirm: "Xoá vĩnh viễn dữ liệu Muse của: {names}?\n\nLịch sử chat, file, artifact và tin nhắn trong topic bị xoá, không khôi phục được. Bỏ tick \"Xoá dữ liệu Muse\" nếu chỉ muốn lưu cài đặt.",
     team_saved_reset: "Đã lưu đội Muse. Bot đang xoá dữ liệu Muse của cả đội rồi giới thiệu lại đội cho chỉ huy.", team_full_reset: "Reset đội", team_full_reset_hint: "Đưa mọi thiết lập đội về mặc định và xoá dữ liệu các Muse", team_full_reset_confirm: "Reset toàn bộ đội Muse?\n\nMọi thiết lập về mặc định (từng Muse làm riêng, bỏ chỉ huy, vai trò, ngôn ngữ, ngữ cảnh, đăng video, thông số chấm).\nBot xoá vĩnh viễn dữ liệu Muse (chat, file, artifact, tin trong topic) của: {names}; bỏ mọi việc, video mẫu, kịch bản chốt; chuyển các bộ nhân vật khoá vào thư mục lưu trữ.\n\nKhông hoàn tác.", team_full_reset_none: "(không có Muse nào)", team_full_reset_done: "Đã reset đội Muse về mặc định. Bot đang xoá dữ liệu Muse của: {names}. Thiết lập lại đội từ đầu.", team_number_error: "{label}: nhập số nguyên từ {lo} đến {hi}.",
     team_detach_hint: "Tách Muse này khỏi đội", team_detach_explain: "{name} rời đội ngay (không cần bấm Lưu): chỉ huy không giao việc cho Muse này nữa và được giới thiệu lại đội, vai trò và ngữ cảnh đội của {name} bị bỏ, mọi việc đang mở của {name} bị huỷ, kể cả việc đang làm. Muốn cho vào đội lại thì tick lại.", team_detach_wipe: "Xoá luôn dữ liệu Muse (chat, file, artifact, tin trong topic) để Muse không còn nhớ gì của đội. Không hoàn tác. Không tick: bot nhắn Muse rằng nó đã rời đội.", team_detach_go: "Tách {name} khỏi đội", team_detach_confirm: "Tách {name} khỏi đội và xoá vĩnh viễn dữ liệu Muse của {name}?\n\nLịch sử chat, file, artifact và tin nhắn trong topic bị xoá, không khôi phục được.", team_detach_done: "Đã tách {name} khỏi đội. Bot huỷ các việc đang mở, nhắn Muse đã rời đội và giới thiệu lại đội cho chỉ huy.", team_detach_done_wipe: "Đã tách {name} khỏi đội. Bot huỷ các việc đang mở, xoá dữ liệu Muse và giới thiệu lại đội cho chỉ huy.",
-    post_map_known_tt: "Đang đăng nhập:", post_map_known_tt_none: "Chưa biết tài khoản: bấm Kiểm tra tài khoản.", post_map_known_yt: "Kênh tài khoản quản lý:", post_map_known_yt_none: "Chưa biết kênh: bấm Kiểm tra tài khoản.", post_map_autofilled: "đã tự điền {targets} từ lần kiểm tra, bấm Lưu để giữ", post_map_check_yt_ok: "YouTube đúng: quản lý @{handle}", post_map_check_yt_found: "YouTube: tài khoản quản lý {count} kênh", post_map_check_filled: "Đã điền vào bảng: {items}", post_map_check_yt_bad: "YouTube: tài khoản không quản lý @{handle}", post_map_tag_on: "tự đăng", post_map_tag_off: "không tự đăng", post_map_filter: "Lọc theo tên profile", post_map_only_ticked: "Chỉ profile đang tự đăng / đã map", post_map_count: "{shown}/{total} profile", post_map_explain_title: "Bảng này dùng thế nào?",
-    post_map_per_day: "Tối đa bài/ngày", post_map_per_day_hint: "0 = không giới hạn; Facebook, TikTok và YouTube tính riêng", post_map_hours: "Khung giờ đăng", post_map_hours_hint: "vd 11-13, 19-23; trống = lúc nào cũng đăng", post_map_caption_lang: "Ngôn ngữ caption", post_map_caption_lang_hint: "Đội Muse viết thêm caption bằng ngôn ngữ này cho video đăng qua profile này", post_map_check: "Kiểm tra tài khoản", post_map_checking: "Đang kiểm tra (mở profile, không đăng gì)…", post_map_check_at: "Kiểm tra lúc {at}:", post_map_check_fb_ok: "Facebook đúng: quản lý đủ {count} Trang đã map", post_map_check_fb_found: "Facebook: tài khoản quản lý {count} Trang", post_map_check_fb_missing: "Facebook: tài khoản KHÔNG quản lý Trang {ids}", post_map_check_tt_ok: "TikTok đúng: @{account}", post_map_check_tt_found: "TikTok: đang đăng nhập @{account}", post_map_check_tt_bad: "TikTok: đang đăng nhập @{account}, bảng ghi @{expected}", post_map_check_login: "{site}: chưa đăng nhập", post_map_check_error: "{site}: lỗi — {message}", team_post_label: "Đăng video đạt", team_post_off: "Không đăng", team_post_off_explain: "Video đạt chỉ gửi vào topic của Muse như trước.", team_post_ask: "Hỏi trước (nút Đăng)", team_post_ask_explain: "Mỗi video đạt hiện trong General kèm nút 📤 cho từng kênh trong Bảng đăng bài (ghi rõ Trang, TikTok và YouTube). Bấm nút nào thì video vào hàng đợi đăng của profile đó.", team_post_auto: "Tự động qua kênh mặc định", team_post_auto_explain: "Video đạt tự vào hàng đợi đăng của kênh mặc định; chưa chọn kênh thì bot hỏi như trên.", team_post_profile: "Kênh đăng mặc định", team_post_profile_none: "Chưa chọn (hỏi mỗi lần)", team_post_unmapped: "Profile này chưa có Trang / TikTok / kênh YouTube trong Bảng đăng bài.", post_map_button: "Bảng đăng bài", post_map_title: "Bảng đăng bài", post_map_sub: "Profile nào đăng lên Trang Facebook nào (theo Page ID), tài khoản TikTok và kênh YouTube nào. Lưu vào {path}.", post_map_explain: "Tự động đăng chỉ đăng lên đúng các Trang ghi ở đây (không còn đăng lên mọi Trang tài khoản quản lý) và dừng nếu tài khoản đang đăng nhập ở profile không khớp. Mỗi Page ID / tài khoản TikTok / kênh YouTube chỉ thuộc 1 profile. Profile tick tự động đăng mà chưa map thì chờ, không đăng gì.", post_map_pages: "Page ID Facebook", post_map_pages_hint: "Nhiều Trang: cách nhau bởi dấu phẩy. Page ID là dãy số asset_id trong link Meta Business Suite.", post_map_tiktok: "Tài khoản TikTok", post_map_tiktok_hint: "@username hoặc link trang TikTok", post_map_youtube: "Kênh YouTube", post_map_youtube_hint: "@handle hoặc link kênh YouTube", post_map_known: "Trang tài khoản này quản lý:", post_map_known_none: "Chưa quét Trang: bấm Kiểm tra tài khoản.", post_map_auto: "Tự đăng: {targets}", post_map_auto_off: "Không tự đăng", post_map_missing: "Đang tick tự đăng {target} nhưng chưa map: sẽ không đăng.", post_map_saved: "Đã lưu bảng đăng bài.", post_map_none: "Chưa có profile nào.", team_task_lang_label: "Ngôn ngữ giao việc", team_task_lang_explain: "Chỉ huy viết việc giao, tin nhắn và nhận xét chấm cho đội bằng ngôn ngữ này. Muse có ngôn ngữ riêng (phần Ngôn ngữ và ngữ cảnh) nhận việc bằng ngôn ngữ của Muse đó.", team_setup_label: "Ngôn ngữ và ngữ cảnh", team_setup_explain: "Ngôn ngữ: Muse trả lời bằng ngôn ngữ nào. Ngữ cảnh: bộ nhớ dài hạn của Muse (vai trò, bối cảnh, luật, cách làm). Bot gửi cho Muse 1 lần dạng \"Cập nhật bộ nhớ dài hạn\", gửi lại khi bạn sửa hoặc sau khi xoá dữ liệu. Để trống nếu không cần.", team_setup_lang: "Ngôn ngữ", team_setup_context: "Ngữ cảnh (bộ nhớ dài hạn)", team_setup_open: "Ngữ cảnh", team_setup_template: "Mẫu", team_setup_template_pick: "Điền mẫu cho cả đội (chỉ huy: nghiên cứu, phân tích, viết kịch bản chi tiết; thành viên: xây dựng nhân vật và làm video theo kịch bản):", team_setup_replace: "Thay ngữ cảnh đang có của {names} bằng mẫu?", team_setup_chief: "Chỉ huy: {name}", team_setup_too_long: "Ngữ cảnh của {name} dài quá {max} ký tự.",
+    post_map_autofilled: "đã tự điền {targets} từ lần kiểm tra, bấm Lưu để giữ", post_map_check_yt_ok: "YouTube đúng: quản lý @{handle}", post_map_check_yt_found: "YouTube: tài khoản quản lý {count} kênh", post_map_check_filled: "Đã điền vào bảng: {items}", post_map_check_yt_bad: "YouTube: tài khoản không quản lý @{handle}", post_map_tag_on: "tự đăng", post_map_tag_off: "không tự đăng", post_map_filter: "Lọc theo tên profile", post_map_only_ticked: "Chỉ profile đang tự đăng / đã map", post_map_count: "{shown}/{total} profile", post_map_explain_title: "Bảng này dùng thế nào?",
+    post_map_per_day: "Tối đa bài/ngày", post_map_per_day_hint: "0 = không giới hạn; Facebook, TikTok và YouTube tính riêng", post_map_hours: "Khung giờ đăng", post_map_hours_hint: "vd 11-13, 19-23; trống = lúc nào cũng đăng", post_map_caption_lang: "Ngôn ngữ caption", post_map_caption_lang_hint: "Đội Muse viết thêm caption bằng ngôn ngữ này cho video đăng qua profile này", post_map_check: "Kiểm tra tài khoản", post_map_wipe: "Xoá bài", post_map_wipe_hint: "Xoá mọi bài đã đăng trên Trang / kênh trong bảng (không hoàn tác)", post_map_wipe_go: "Xoá vĩnh viễn", post_map_wipe_explain: "Xoá TẤT CẢ bài đã đăng trên các kênh ĐÃ LƯU của {name} trong bảng này. Không hoàn tác được. Chạy ngầm trên profile (mở trình duyệt), có thể mất vài chục phút.", post_map_wipe_none: "chưa có trong bảng", post_map_wipe_keep_today: "Facebook: giữ bài đăng hôm nay (ảnh đại diện / ảnh bìa vừa đổi)", post_map_wipe_pick: "Chọn ít nhất 1 kênh.", post_map_wipe_confirm: "Xoá vĩnh viễn mọi bài của {name} trên: {sites}?", post_map_wiping: "Đang xoá bài ({sites})…", post_map_wipe_at: "Xoá bài lúc {at}:", post_map_wipe_ok: "{site}: đã xoá {count} bài", post_map_wipe_no_target: "{site}: chưa có trong Bảng đăng bài", post_map_checking: "Đang kiểm tra (mở profile, không đăng gì)…", post_map_check_at: "Kiểm tra lúc {at}:", post_map_check_fb_ok: "Facebook đúng: quản lý đủ {count} Trang đã map", post_map_check_fb_found: "Facebook: tài khoản quản lý {count} Trang", post_map_check_fb_missing: "Facebook: tài khoản KHÔNG quản lý Trang {ids}", post_map_check_tt_ok: "TikTok đúng: @{account}", post_map_check_tt_found: "TikTok: đang đăng nhập @{account}", post_map_check_tt_bad: "TikTok: đang đăng nhập @{account}, bảng ghi @{expected}", post_map_check_login: "{site}: chưa đăng nhập", post_map_check_error: "{site}: lỗi — {message}", team_post_label: "Đăng video đạt", team_post_off: "Không đăng", team_post_off_explain: "Video đạt chỉ gửi vào topic của Muse như trước.", team_post_ask: "Hỏi trước (nút Đăng)", team_post_ask_explain: "Mỗi video đạt hiện trong General kèm nút 📤 cho từng kênh trong Bảng đăng bài (ghi rõ Trang, TikTok và YouTube). Bấm nút nào thì video vào hàng đợi đăng của profile đó.", team_post_auto: "Tự động qua kênh mặc định", team_post_auto_explain: "Video đạt tự vào hàng đợi đăng của kênh mặc định; chưa chọn kênh thì bot hỏi như trên.", team_post_profile: "Kênh đăng mặc định", team_post_profile_none: "Chưa chọn (hỏi mỗi lần)", team_post_unmapped: "Profile này chưa có Trang / TikTok / kênh YouTube trong Bảng đăng bài.", post_map_button: "Bảng đăng bài", post_map_title: "Bảng đăng bài", post_map_sub: "Video của mỗi profile đăng lên kênh nào, chủ đề / tag, và proxy khi đăng. Lưu vào {path}.", post_map_explain: "Tự động đăng chỉ đăng lên đúng các kênh ghi ở đây (không bao giờ đăng lên mọi Trang tài khoản quản lý) và dừng nếu tài khoản đang đăng nhập không khớp. Mỗi Page ID / tài khoản TikTok / kênh YouTube chỉ do 1 profile giữ. Profile tick tự động đăng mà không có kênh nào để đăng thì chờ, không đăng gì.", post_map_pages: "Page ID Facebook", post_map_pages_hint: "Nhiều Trang: cách nhau bởi dấu phẩy. Page ID là dãy số asset_id trong link Meta Business Suite.", post_map_tiktok: "Tài khoản TikTok", post_map_tiktok_hint: "@username hoặc link trang TikTok", post_map_youtube: "Kênh YouTube", post_map_youtube_hint: "@handle hoặc link kênh YouTube", post_map_missing: "Đang tick tự đăng {target} nhưng chưa chọn kênh: sẽ không đăng.", post_map_saved: "Đã lưu bảng đăng bài.", post_map_route_none: "không đăng", post_map_route_add: "Thêm kênh", post_map_route_remove: "Bỏ", post_map_direct: "Không qua proxy", post_map_direct_no_proxy: "Chưa có proxy: các ô có hiệu lực khi gắn proxy.", post_map_rebrand: "Rebrand", post_map_rebrand_hint: "Muse của profile giữ kênh làm bộ nhận diện mới (tên, ảnh, tiểu sử), bot sửa ngay trên kênh này. Không xoá bài, không tạo kênh mới, kênh vẫn đăng.", post_map_rebrand_title: "Rebrand {channel}?", post_map_rebrand_explain: "Bot Telegram sẽ nhờ Muse {holder} làm bộ nhận diện mới cho {channel} theo chủ đề nhập dưới đây (trống = hợp với loại video kênh đang đăng), rồi sửa ngay trên kênh: ảnh đại diện, ảnh bìa / banner, tiểu sử, mô tả và tên / handle (nếu đổi được; Trang Facebook giữ tên). Không xoá bài, không tạo kênh mới, kênh vẫn ở Bảng đăng bài và đăng bình thường. Có chủ đề thì làm xong kênh được gắn thêm tag chủ đề đó. Cần bot đang chạy và {holder} có topic Telegram.", post_map_rebrand_note: "Định hướng thêm cho Muse (tuỳ chọn)", post_map_rebrand_keep: "Giữ tên / handle, chỉ đổi ảnh và chữ", post_map_rebrand_go: "Đổi nhận diện", post_map_rebrand_started: "Đã gửi yêu cầu rebrand: {channel}", post_map_rebrand_status: "Rebrand {at}: {status}", post_map_rb_queued: "chờ bot nhận", post_map_rb_wipe: "đang xoá bài cũ", post_map_rb_kit: "chờ Muse gửi bộ nhận diện", post_map_rb_apply: "đang áp vào kênh", post_map_rb_done: "xong", post_map_rb_failed: "lỗi", post_map_rb_cancelled: "đã dừng", post_map_none: "Chưa có profile nào.",
+    post_map_zoom: "Phóng to", post_map_unzoom: "Thu nhỏ", post_map_fullscreen: "Toàn màn hình", post_map_exit_fullscreen: "Thoát toàn màn hình", post_map_tabs: "Các phần của bảng đăng bài", post_map_tab_channels: "1. Kênh đăng & chủ đề", post_map_tab_channels_hint: "Mỗi hàng là một profile: video của nó đăng lên các kênh chọn ở đây, chọn được mọi kênh mà tài khoản của bất kỳ profile nào quản lý (+ Thêm kênh, nhóm theo profile). Kênh luôn được đăng từ trình duyệt của profile có tài khoản quản lý nó (tên sau dấu ·). Chủ đề / tag thuộc từng kênh (dưới mỗi kênh): video của chủ đề T đăng lên mọi kênh gắn tag T, trên các nền tảng profile của video đang tự đăng. Video đầu tiên của chủ đề mới, bot Telegram hỏi gắn tag cho kênh nào; bỏ tag T khỏi mọi kênh thì bot hỏi lại.", post_map_tab_proxy: "2. Proxy", post_map_tab_proxy_hint: "Mỗi profile đăng các kênh nó giữ từ trình duyệt của chính nó. Ô được tick: trang đó đi bằng IP máy tính này thay vì proxy của profile; YouTube gồm cả phiên Google (cả Drive). Có hiệu lực từ lần mở trình duyệt sau.", post_map_col_profile: "Profile", post_map_col_channels_hint: "Kênh video của profile này đăng lên. × bỏ kênh; + Thêm kênh: kênh của mọi profile, hoặc Nhập tay. Viền đứt = nhập tay. Dưới mỗi kênh: chủ đề / tag của kênh (× bỏ, + tag thêm).", post_map_held_hint: "Áp cho các kênh profile này giữ (đăng từ trình duyệt của nó), dù video đến từ profile nào.", post_map_group: "Đăng từ {holder}", post_map_not_held: "(chưa có trong bảng)", post_map_manual: "Nhập tay…", post_map_manual_bad: "Không phải kênh {site}: {value}", post_map_posted_from: "Đăng từ trình duyệt của {holder}", post_map_typed_hint: "Nhập tay: khi lưu, kênh thuộc profile đang giữ nó, hoặc profile có tài khoản quản lý nó, hoặc chính profile này.", post_map_tt_conflict: "{holder} chỉ đăng nhập được 1 tài khoản TikTok, đang chọn {accounts}: lưu sẽ báo lỗi.", post_map_topic_undo: "hoàn tác", post_map_col_proxy: "Proxy", post_map_has_proxy: "Có proxy", post_map_no_proxy: "Không có proxy", post_map_col_note: "Ghi chú", post_map_direct_next: "Đổi ô: có hiệu lực từ lần mở trình duyệt sau.",
+    post_map_tab_stats: "3. Hiệu quả kênh · Rebrand", post_map_tab_stats_hint: "Mọi kênh mà tài khoản của các profile quản lý, kể cả kênh chưa có trong bảng. Số liệu đo lúc 8h, 20h và trong đợt quét hằng ngày lúc 5h (đợt 5h cũng tìm kênh mới). Bấm tên cột để sắp xếp; nút Rebrand nằm dưới tên kênh. Kéo mép phải tiêu đề cột để co / giãn cột (nhấp đúp: về mặc định).", post_map_st_channel: "Kênh", post_map_st_platform: "Nền tảng", post_map_st_sources: "Muse đăng vào", post_map_st_tags: "Chủ đề / tag", post_map_st_followers: "Theo dõi", post_map_st_views: "Lượt xem bài gần đây", post_map_st_posts: "Số bài", post_map_st_best: "Bài nhiều view nhất", post_map_st_yt28: "YouTube 28 ngày", post_map_st_at: "Đo lúc", post_map_st_delta_hint: "Số nhỏ: thay đổi so với khoảng 1 ngày trước", post_map_st_yt28_hint: "Lượt xem và giờ xem 28 ngày qua (YouTube Studio)", post_map_st_views_n: "{n} lượt xem", post_map_st_hours: "{n} giờ xem", post_map_st_none: "chưa đo", post_map_st_no_source: "chưa profile nào", post_map_st_no_channel: "Chưa thấy kênh nào: bấm Kiểm tra tài khoản ở tab 1.", post_map_tag_add: "+ tag", post_map_tag_add_ph: "Chủ đề / tag", post_map_tag_add_hint: "Gắn chủ đề cho kênh này: video của chủ đề đó đăng lên đây", post_map_tag_remove: "Bỏ tag khỏi kênh này", post_map_tag_pending: "Chưa lưu: bấm Lưu", post_map_inline_ok: "Thêm", post_map_off: "Không đăng:", post_map_off_hint: "Profile này đã chọn không đăng video của chủ đề này", post_map_off_remove: "Quên lựa chọn này (bot hỏi lại)", post_map_rebrand_topic: "Chủ đề kênh", post_map_rebrand_topic_ph: "Để trống = hợp với loại video kênh đang đăng", post_map_rebrand_topic_hint: "Để trống = hợp với loại video kênh đang đăng", post_map_rebrand_unsaved: "Bảng có thay đổi chưa lưu: chúng được lưu trước khi rebrand.", post_map_col_resize_hint: "Kéo để co / giãn cột; nhấp đúp để về độ rộng mặc định", post_map_rebrand_confirm: "Đổi nhận diện {channel}? Muse làm bộ nhận diện, bot sửa tên / ảnh / tiểu sử ngay trên kênh (bài cũ giữ nguyên).", team_task_lang_label: "Ngôn ngữ giao việc", team_task_lang_explain: "Chỉ huy viết việc giao, tin nhắn và nhận xét chấm cho đội bằng ngôn ngữ này. Muse có ngôn ngữ riêng (phần Ngôn ngữ và ngữ cảnh) nhận việc bằng ngôn ngữ của Muse đó.", team_setup_label: "Ngôn ngữ và ngữ cảnh", team_setup_explain: "Ngôn ngữ: Muse trả lời bằng ngôn ngữ nào. Ngữ cảnh: bộ nhớ dài hạn của Muse (vai trò, bối cảnh, luật, cách làm). Bot gửi cho Muse 1 lần dạng \"Cập nhật bộ nhớ dài hạn\", gửi lại khi bạn sửa hoặc sau khi xoá dữ liệu. Để trống nếu không cần.", team_setup_lang: "Ngôn ngữ", team_setup_context: "Ngữ cảnh (bộ nhớ dài hạn)", team_setup_open: "Ngữ cảnh", team_setup_template: "Mẫu", team_setup_template_pick: "Điền mẫu cho cả đội (chỉ huy: nghiên cứu, phân tích, viết kịch bản chi tiết; thành viên: xây dựng nhân vật và làm video theo kịch bản):", team_setup_replace: "Thay ngữ cảnh đang có của {names} bằng mẫu?", team_setup_chief: "Chỉ huy: {name}", team_setup_too_long: "Ngữ cảnh của {name} dài quá {max} ký tự.",
+    post_map_tab_auto: "4. Tự duyệt", post_map_tab_auto_hint: "Duyệt 1 lần theo chủ đề / tag: video sau tự đăng khi điểm bot (0-10, đo trên máy: tiếng, khung trống, độ phân giải, thời lượng, hashtag, trùng video) đạt ngưỡng. Dưới ngưỡng bot vẫn gửi thẻ duyệt kèm lý do. Mẫu cách nhau dấu phẩy: 1 chủ đề (Long Tâm), long-tam* (mọi chủ đề bắt đầu như vậy), * (mọi video, kể cả không ghi chủ đề), #tag (hashtag). Cột Trừ để thu hẹp. Lệnh Telegram /tuduyet sửa cùng các quy tắc này.", post_map_auto_col_id: "Quy tắc", post_map_auto_col_label: "Tên", post_map_auto_col_profile: "Profile nguồn", post_map_auto_col_match: "Chủ đề / tag", post_map_auto_col_match_hint: "Cách nhau dấu phẩy: Long Tâm, long-tam*, *, #tag", post_map_auto_col_exclude: "Trừ", post_map_auto_col_exclude_hint: "Chủ đề / tag loại ra, vd *-review", post_map_auto_col_min: "Điểm ≥", post_map_auto_col_min_hint: "Điểm bot tối thiểu, 0-10", post_map_auto_col_on: "Bật", post_map_auto_all: "Mọi profile", post_map_auto_add: "Thêm quy tắc", post_map_auto_remove: "Xoá quy tắc này", post_map_auto_none: "Chưa có quy tắc. Bấm \"Duyệt + tự duyệt chủ đề này\" trên thẻ duyệt ở Telegram, hoặc thêm ở đây.", post_map_auto_known: "Chủ đề đang dùng: {topics}", post_map_tag_pattern_hint: "Rộng hơn: Mèo Cam* gồm mọi chủ đề bắt đầu như vậy, * gồm mọi chủ đề.",
     update_check: "Kiểm tra cập nhật", update_available: "Đã có phiên bản mới của Muse2Tele", update_open: "Xem thay đổi & cập nhật",
     update_title: "Cập nhật Muse2Tele", update_versions: "Đang dùng: {local} → bản mới: {remote} ({date})", update_unknown: "chưa rõ (bản tải ZIP)",
     update_changes: "Có gì mới", update_no_changes: "Không có danh sách thay đổi.",
@@ -631,10 +736,19 @@ const I18N = {
     auto_post_title: "Auto-post", auto_post_fanpage: "Auto-post to Facebook page", auto_post_tiktok: "Auto-post to TikTok", auto_post_youtube: "Auto-post to YouTube channel",
     auto_post_hint: "Muse2Tele posts with the accounts already logged in to this profile. Log in to Facebook / TikTok / YouTube in the profile's browser first.",
     auto_post_off: "No auto-post",
+    video_delivery_chat: "Muse attaches videos in the chat",
+    post_direct: "Without the proxy (this computer's IP)", post_direct_fanpage: "Facebook", post_direct_tiktok: "TikTok", post_direct_youtube: "YouTube + Google",
+    proxy_bypass: "More domains without the proxy",
+    proxy_bypass_hint: "Comma separated, e.g. example.com, cdn.example.net (subdomains included). These sites always use this computer's own IP. Only used when the profile has a proxy. Takes effect when the browser next starts.",
+    post_direct_hint: "Ticked sites (all three by default) use this computer's own IP; unticked ones and every other site (the Muse...) keep the proxy. Channels logged in on this profile always post through it, whichever profile the video comes from. YouTube covers the whole Google session, Drive included. Takes effect when the browser next starts.",
+    video_delivery_hint: "Off (default): while auto-post is on, the Muse sends each video as a link only (Google Drive if it is connected, otherwise a temporary link) and the bot shows Post / Reject buttons.",
     team_button: "Muse team", team_title: "Muse team", team_sub: "Each team works in its own Telegram group. Saved to {path}; the bot applies it at once.",
     team_tabs: "Muse teams", team_tab_chief: "chief", team_add: "Add team", team_add_prompt: "Name of the new team (each team uses its own Telegram group):", team_add_default: "Team {n}", team_added: "Team {name} created. Add the bot to a new Telegram group (Topics on), send /setup there and pick this team.", team_switch_unsaved: "Drop the unsaved changes of this team?", team_section_group: "Team and Telegram group", team_name_label: "Team name", team_name_missing: "Give the team a name.", team_group_linked: "Working in the Telegram group: {title}", team_group_none: "No Telegram group yet", team_group_none_how: "Team {name} has no Telegram group yet: create a new group, turn Topics on, make the bot an admin (Manage topics), send /setup in the group and pick this team.", team_delete: "Remove team", team_delete_confirm: "Remove team {name}?\n\nIts profiles go back to the default team and the bot stops using its Telegram group. Its tasks, sample videos and scripts are no longer shown.", team_deleted: "Team {name} removed.", team_profiles_label: "Profiles in the team's group", team_profiles_explain: "Tick the profiles of this team: the bot gives each a topic in the team's group. A profile is in one team only; unticked profiles go back to the default team.", team_profiles_default: "The default team gets every profile no other team has (new profiles too). To move a profile to another team, open that team and tick it.", team_section_lead: "Chief, sending tasks and members", skill_label: "Skill (template contexts + settings)", skill_explain: "A skill is a ready-made pack for one kind of work: the chief's context, the members' context, roles and the settings that go with it (e.g. the video workflow). Apply fills the ticked team; edit before saving if needed.", skill_apply: "Apply", skill_reapply: "Fill again", skill_in_use: "in use", skill_free: "free", skill_installed: "installed", skill_tag_video: "video", skill_tag_general: "general", skill_remove: "Remove", skill_remove_confirm: "Remove skill {name} from this computer? Teams using it keep the contexts already filled.", skill_install: "Install skill from file (.json)", skill_installed_ok: "Skill {name} installed.", skill_install_error: "Could not install the skill: {message}", skill_none: "No skill (write contexts by hand)", skill_applied: "Skill {name} filled for: {names}. Press Save to apply.", skill_settings_label: "Settings from the skill", skill_video_on: "Video workflow", skill_video_on_explain: "The bot downloads sample videos from links, checks submitted videos, splits the look stage, takes multi-video / segment tasks, asks for captions and posts passed videos. Video skills turn it on; turn it off for other work (writing, research, images).",
     team_mode_label: "Working mode", team_mode_solo: "Independent", team_mode_solo_explain: "Each Muse works on its own in its topic. You talk to each one directly.",
     team_mode_chief: "With a chief", team_mode_chief_explain: "One Muse leads the team in the group's General topic: it splits your request into tasks, hands them to the other Muses, follows progress and rates their work. You can still talk to any Muse in its topic.",
+    team_mode_pm: "PM hands out tasks", team_mode_pm_explain: "One Muse acts as PM in the General topic: it splits a project into tasks and gives them to free Muses. Each Muse holds one task at a time and must report when done; the PM always knows how many tasks are running and how many Muses are free, extra tasks wait in a queue. On setup the bot wipes the PM and the whole team, then installs the same skill (.zip) on every Muse.",
+    team_tab_pm: "PM", team_pm_label: "PM Muse", team_pm_note: "The PM leads the whole team, so pick a Muse you do not use for other work. Members are the Muses ticked below.",
+    skill_zip_label: "Team skill (.zip)", skill_zip_explain: "Optional. A .zip holding the skill (e.g. SKILL.md and its docs). With a file, the bot wipes the PM and every member, sends them this file to install, and only then hands out tasks; changing the file wipes and reinstalls the whole team. Without a file the Muses keep their data.", skill_zip_pick: "Choose .zip file", skill_zip_change: "Change .zip file", skill_zip_none: "No skill file yet.", skill_zip_current: "In use: {name} ({size})", skill_zip_new: "New file: {name} ({size}). Press Save to wipe and reinstall the whole team.", skill_zip_uploading: "Uploading…", skill_zip_missing: "PM mode needs a skill .zip for the whole team.", team_pm_reset_confirm: "Set up the PM team?\n\nThe bot PERMANENTLY wipes the Muse data (chats, files, artifacts, topic messages) of: {names}, then installs the skill {zip} on every Muse. Cannot be undone.", team_saved_pm: "PM team {name} saved. The bot is wiping the team, then installs the skill on every Muse.",
     team_chief_label: "Chief Muse", team_chief_hint: "Choose a profile", team_chief_note: "Pick a Muse you do not use for other work: its chat is used to lead the team.",
     team_approval_label: "Sending tasks", team_approval_manual: "Approve by hand", team_approval_manual_explain: "Each task the chief writes appears in General with Send / Drop buttons. Nothing reaches a Muse until you press Send.",
     team_approval_auto: "Automatic", team_approval_auto_explain: "Tasks go to the Muses as soon as the chief writes them (redo rounds and tasks per hour are limited below).",
@@ -649,8 +763,11 @@ const I18N = {
     team_reset_confirm: "Permanently wipe the Muse data of: {names}?\n\nChats, files, artifacts and the messages in their topics are deleted and cannot be restored. Untick \"Wipe Muse data\" to only save the settings.",
     team_saved_reset: "Muse team saved. The bot is wiping the team's Muse data, then briefs the chief again.", team_full_reset: "Reset team", team_full_reset_hint: "Put every team setting back to its default and wipe the Muses", team_full_reset_confirm: "Reset the whole Muse team?\n\nEvery setting goes back to its default (each Muse on its own, no chief, roles, languages, contexts, posting or review settings).\nThe bot permanently wipes the Muse data (chats, files, artifacts, topic messages) of: {names}, drops every task, sample video and locked script, and moves the locked character sets to an archive folder.\n\nCannot be undone.", team_full_reset_none: "(no Muse)", team_full_reset_done: "Muse team reset to defaults. The bot is wiping the Muse data of: {names}. Set the team up again.", team_number_error: "{label}: enter a whole number from {lo} to {hi}.",
     team_detach_hint: "Take this Muse out of the team", team_detach_explain: "{name} leaves the team now (no need to press Save): the chief stops giving it tasks and is briefed again, its role and team context are dropped, and every open task of {name} is cancelled, the running one too. Tick it again later to bring it back.", team_detach_wipe: "Also wipe its Muse data (chats, files, artifacts, topic messages) so nothing of the team stays in its memory. Cannot be undone. Unticked: the bot tells the Muse it left the team.", team_detach_go: "Take {name} out", team_detach_confirm: "Take {name} out of the team and permanently wipe its Muse data?\n\nChats, files, artifacts and the messages in its topic are deleted and cannot be restored.", team_detach_done: "{name} taken out of the team. The bot cancels its open tasks, tells it it left the team and briefs the chief again.", team_detach_done_wipe: "{name} taken out of the team. The bot cancels its open tasks, wipes its Muse data and briefs the chief again.",
-    post_map_known_tt: "Logged in:", post_map_known_tt_none: "Account unknown: press Check accounts.", post_map_known_yt: "Channels of this account:", post_map_known_yt_none: "Channels unknown: press Check accounts.", post_map_autofilled: "filled {targets} from the last check, press Save to keep", post_map_check_yt_ok: "YouTube OK: manages @{handle}", post_map_check_yt_found: "YouTube: the account manages {count} channels", post_map_check_filled: "Added to the map: {items}", post_map_check_yt_bad: "YouTube: the account does not manage @{handle}", post_map_tag_on: "auto-post", post_map_tag_off: "no auto-post", post_map_filter: "Filter by profile name", post_map_only_ticked: "Only profiles that auto-post / are mapped", post_map_count: "{shown}/{total} profiles", post_map_explain_title: "How does this table work?",
-    post_map_per_day: "Posts per day", post_map_per_day_hint: "0 = no limit; Facebook, TikTok and YouTube counted apart", post_map_hours: "Posting hours", post_map_hours_hint: "e.g. 11-13, 19-23; empty = any time", post_map_caption_lang: "Caption language", post_map_caption_lang_hint: "The Muse team writes an extra caption in this language for videos posted here", post_map_check: "Check accounts", post_map_checking: "Checking (opens the profile, posts nothing)…", post_map_check_at: "Checked {at}:", post_map_check_fb_ok: "Facebook OK: manages all {count} mapped Pages", post_map_check_fb_found: "Facebook: manages {count} Pages", post_map_check_fb_missing: "Facebook: the account does NOT manage Page(s) {ids}", post_map_check_tt_ok: "TikTok OK: @{account}", post_map_check_tt_found: "TikTok: logged in as @{account}", post_map_check_tt_bad: "TikTok: logged in as @{account}, the map says @{expected}", post_map_check_login: "{site}: not logged in", post_map_check_error: "{site}: error — {message}", team_post_label: "Post passed videos", team_post_off: "Do not post", team_post_off_explain: "Passed videos only go to the Muse's topic, as before.", team_post_ask: "Ask first (Post buttons)", team_post_ask_explain: "Each passed video shows in General with a 📤 button per channel in the Posting map (with its Pages, TikTok and YouTube). The button you press puts the video in that profile's posting queue.", team_post_auto: "Automatically to the default channel", team_post_auto_explain: "Passed videos go straight into the default channel's posting queue; with no default channel the bot asks as above.", team_post_profile: "Default channel", team_post_profile_none: "None (ask each time)", team_post_unmapped: "This profile has no Page, TikTok or YouTube channel in the Posting map yet.", post_map_button: "Posting map", post_map_title: "Posting map", post_map_sub: "Which Facebook Pages (by Page ID), TikTok account and YouTube channel each profile posts to. Saved to {path}.", post_map_explain: "Auto-post only posts to the Pages listed here (never to every Page the account manages) and stops when the account logged in on the profile does not match. A Page ID, TikTok account or YouTube channel can belong to one profile only. A profile ticked for auto-post with nothing mapped waits and posts nothing.", post_map_pages: "Facebook Page IDs", post_map_pages_hint: "Several Pages: separate with commas. The Page ID is the asset_id number in Meta Business Suite links.", post_map_tiktok: "TikTok account", post_map_tiktok_hint: "@username or the TikTok profile link", post_map_youtube: "YouTube channel", post_map_youtube_hint: "@handle or the YouTube channel link", post_map_known: "Pages found on this account:", post_map_known_none: "Pages not scanned yet: press Check accounts.", post_map_auto: "Auto-post: {targets}", post_map_auto_off: "Auto-post off", post_map_missing: "Auto-post to {target} is ticked but nothing is mapped: it will not post.", post_map_saved: "Posting map saved.", post_map_none: "No profile yet.", team_task_lang_label: "Task language", team_task_lang_explain: "The chief writes tasks, messages and review notes for the team in this language. A Muse with its own language (under Language and context) gets its tasks in that language.", team_setup_label: "Language and context", team_setup_explain: "Language: what the Muse answers in. Context: its long-term memory (who it is, the story world, rules, how to work). The bot sends it to the Muse once as a long-term memory update, and again when you change it or after a wipe. Leave empty if not needed.", team_setup_lang: "Language", team_setup_context: "Context (long-term memory)", team_setup_open: "Context", team_setup_template: "Template", team_setup_template_pick: "Fill the whole team from a template (chief: research, analysis, detailed scripts; members: characters and videos from the script):", team_setup_replace: "Replace the current context of {names} with the template?", team_setup_chief: "Chief: {name}", team_setup_too_long: "Context of {name} is longer than {max} characters.",
+    post_map_autofilled: "filled {targets} from the last check, press Save to keep", post_map_check_yt_ok: "YouTube OK: manages @{handle}", post_map_check_yt_found: "YouTube: the account manages {count} channels", post_map_check_filled: "Added to the map: {items}", post_map_check_yt_bad: "YouTube: the account does not manage @{handle}", post_map_tag_on: "auto-post", post_map_tag_off: "no auto-post", post_map_filter: "Filter by profile name", post_map_only_ticked: "Only profiles that auto-post / are mapped", post_map_count: "{shown}/{total} profiles", post_map_explain_title: "How does this table work?",
+    post_map_per_day: "Posts per day", post_map_per_day_hint: "0 = no limit; Facebook, TikTok and YouTube counted apart", post_map_hours: "Posting hours", post_map_hours_hint: "e.g. 11-13, 19-23; empty = any time", post_map_caption_lang: "Caption language", post_map_caption_lang_hint: "The Muse team writes an extra caption in this language for videos posted here", post_map_check: "Check accounts", post_map_wipe: "Delete posts", post_map_wipe_hint: "Delete every post on the Page / channels in the map (cannot be undone)", post_map_wipe_go: "Delete forever", post_map_wipe_explain: "Deletes ALL posts on the channels SAVED for {name} in this map. Cannot be undone. Runs in the background on the profile (opens the browser) and can take tens of minutes.", post_map_wipe_none: "not in the map", post_map_wipe_keep_today: "Facebook: keep today's posts (the new profile picture / cover)", post_map_wipe_pick: "Choose at least one channel.", post_map_wipe_confirm: "Delete every post of {name} on: {sites}?", post_map_wiping: "Deleting posts ({sites})…", post_map_wipe_at: "Posts deleted {at}:", post_map_wipe_ok: "{site}: deleted {count} posts", post_map_wipe_no_target: "{site}: not in the posting map", post_map_checking: "Checking (opens the profile, posts nothing)…", post_map_check_at: "Checked {at}:", post_map_check_fb_ok: "Facebook OK: manages all {count} mapped Pages", post_map_check_fb_found: "Facebook: manages {count} Pages", post_map_check_fb_missing: "Facebook: the account does NOT manage Page(s) {ids}", post_map_check_tt_ok: "TikTok OK: @{account}", post_map_check_tt_found: "TikTok: logged in as @{account}", post_map_check_tt_bad: "TikTok: logged in as @{account}, the map says @{expected}", post_map_check_login: "{site}: not logged in", post_map_check_error: "{site}: error — {message}", team_post_label: "Post passed videos", team_post_off: "Do not post", team_post_off_explain: "Passed videos only go to the Muse's topic, as before.", team_post_ask: "Ask first (Post buttons)", team_post_ask_explain: "Each passed video shows in General with a 📤 button per channel in the Posting map (with its Pages, TikTok and YouTube). The button you press puts the video in that profile's posting queue.", team_post_auto: "Automatically to the default channel", team_post_auto_explain: "Passed videos go straight into the default channel's posting queue; with no default channel the bot asks as above.", team_post_profile: "Default channel", team_post_profile_none: "None (ask each time)", team_post_unmapped: "This profile has no Page, TikTok or YouTube channel in the Posting map yet.", post_map_button: "Posting map", post_map_title: "Posting map", post_map_sub: "Where each profile's videos go, topics / tags, and the proxy used to post. Saved to {path}.", post_map_explain: "Auto-post only posts to the channels listed here (never to every Page an account manages) and stops when the account logged in does not match. A Page ID, TikTok account or YouTube channel is held by one profile only. A profile ticked for auto-post with no channel to post to waits and posts nothing.", post_map_pages: "Facebook Page IDs", post_map_pages_hint: "Several Pages: separate with commas. The Page ID is the asset_id number in Meta Business Suite links.", post_map_tiktok: "TikTok account", post_map_tiktok_hint: "@username or the TikTok profile link", post_map_youtube: "YouTube channel", post_map_youtube_hint: "@handle or the YouTube channel link", post_map_missing: "Auto-post to {target} is ticked but no channel is picked: it will not post.", post_map_saved: "Posting map saved.", post_map_route_none: "posts nowhere", post_map_route_add: "Add a channel", post_map_route_remove: "Remove", post_map_direct: "Without the proxy", post_map_direct_no_proxy: "No proxy: the ticks apply once it has one.", post_map_rebrand: "Rebrand", post_map_rebrand_hint: "The holder's Muse makes a new identity (name, pictures, bio) and the bot applies it to this channel. No posts are deleted, no new channel is made, the channel keeps posting.", post_map_rebrand_title: "Rebrand {channel}?", post_map_rebrand_explain: "The Telegram bot asks the Muse of {holder} for a new identity for {channel} on the topic below (empty = fits what the channel posts), then applies it to the channel: profile picture, cover / banner, bio, description and the name / handle (when it can; a Facebook Page keeps its name). No posts are deleted, no new channel is made, the channel stays in the posting map and keeps posting. With a topic, the channel also gets that tag when done. The bot must be running and {holder} must have a Telegram topic.", post_map_rebrand_note: "More direction for the Muse (optional)", post_map_rebrand_keep: "Keep the name / handle, change only pictures and texts", post_map_rebrand_go: "Change identity", post_map_rebrand_started: "Rebrand requested: {channel}", post_map_rebrand_status: "Rebrand {at}: {status}", post_map_rb_queued: "waiting for the bot", post_map_rb_wipe: "deleting old posts", post_map_rb_kit: "waiting for the Muse's identity kit", post_map_rb_apply: "applying to the channel", post_map_rb_done: "done", post_map_rb_failed: "failed", post_map_rb_cancelled: "stopped", post_map_none: "No profile yet.",
+    post_map_zoom: "Enlarge", post_map_unzoom: "Shrink", post_map_fullscreen: "Full screen", post_map_exit_fullscreen: "Exit full screen", post_map_tabs: "Posting map sections", post_map_tab_channels: "1. Channels & topics", post_map_tab_channels_hint: "Each row is a profile: its videos go to the channels picked here, any channel the account of any profile manages (+ Add a channel, grouped by profile). A channel is always posted from the browser of the profile whose account manages it (the name after ·). Topics / tags belong to each channel (under it): a video of topic T goes to every channel tagged T, on the platforms its profile auto-posts to. On the first video of a new topic the Telegram bot asks which channels get the tag; untag T from every channel and the bot asks again.", post_map_tab_proxy: "2. Proxy", post_map_tab_proxy_hint: "Each profile posts to the channels it holds from its own browser. A ticked box: that site uses this computer's IP instead of the profile's proxy; YouTube covers the whole Google session, Drive included. Takes effect when the browser next starts.", post_map_col_profile: "Profile", post_map_col_channels_hint: "Channels this profile's videos go to. × removes one; + Add a channel: any profile's channels, or type one in. Dashed = typed in. Under each channel: its topics / tags (× removes, + tag adds).", post_map_held_hint: "Applies to the channels this profile holds (posted from its browser), whichever profile the video comes from.", post_map_group: "Posted from {holder}", post_map_not_held: "(not in the map yet)", post_map_manual: "Type it in…", post_map_manual_bad: "Not a {site} channel: {value}", post_map_posted_from: "Posted from the browser of {holder}", post_map_typed_hint: "Typed in: on save it goes to the profile holding it, else a profile whose account manages it, else this profile.", post_map_tt_conflict: "{holder} is logged in to one TikTok account only, picked: {accounts}. Saving will fail.", post_map_topic_undo: "undo", post_map_col_proxy: "Proxy", post_map_has_proxy: "Has a proxy", post_map_no_proxy: "No proxy", post_map_col_note: "Note", post_map_direct_next: "Changes apply when the browser next starts.",
+    post_map_tab_stats: "3. Channel results · Rebrand", post_map_tab_stats_hint: "Every channel the profiles' accounts manage, including those not in the map yet. Measured at 8:00, 20:00 and in the daily 5:00 scan (which also finds new channels). Click a column name to sort; Rebrand sits under the channel name. Drag the right edge of a column header to narrow / widen it (double-click: default width).", post_map_st_channel: "Channel", post_map_st_platform: "Platform", post_map_st_sources: "Posted to by", post_map_st_tags: "Topics / tags", post_map_st_followers: "Followers", post_map_st_views: "Recent post views", post_map_st_posts: "Posts", post_map_st_best: "Most viewed post", post_map_st_yt28: "YouTube 28 days", post_map_st_at: "Measured", post_map_st_delta_hint: "Small number: change since about a day earlier", post_map_st_yt28_hint: "Views and watch hours over the last 28 days (YouTube Studio)", post_map_st_views_n: "{n} views", post_map_st_hours: "{n} watch hours", post_map_st_none: "not measured", post_map_st_no_source: "no profile yet", post_map_st_no_channel: "No channel found yet: press Check accounts in tab 1.", post_map_tag_add: "+ tag", post_map_tag_add_ph: "Topic / tag", post_map_tag_add_hint: "Put a topic on this channel: videos of that topic are posted here", post_map_tag_remove: "Take the tag off this channel", post_map_tag_pending: "Not saved: press Save", post_map_inline_ok: "Add", post_map_off: "Not posted:", post_map_off_hint: "This profile chose not to post videos of this topic", post_map_off_remove: "Forget this choice (the bot asks again)", post_map_rebrand_topic: "Channel topic", post_map_rebrand_topic_ph: "Empty = fits what the channel posts", post_map_rebrand_topic_hint: "Empty = fits what the channel posts", post_map_rebrand_unsaved: "The map has unsaved changes: they are saved before the rebrand.", post_map_col_resize_hint: "Drag to narrow / widen the column; double-click for the default width", post_map_rebrand_confirm: "Change the identity of {channel}? The Muse makes a kit and the bot edits the name / pictures / bio on the channel (old posts stay).", team_task_lang_label: "Task language", team_task_lang_explain: "The chief writes tasks, messages and review notes for the team in this language. A Muse with its own language (under Language and context) gets its tasks in that language.", team_setup_label: "Language and context", team_setup_explain: "Language: what the Muse answers in. Context: its long-term memory (who it is, the story world, rules, how to work). The bot sends it to the Muse once as a long-term memory update, and again when you change it or after a wipe. Leave empty if not needed.", team_setup_lang: "Language", team_setup_context: "Context (long-term memory)", team_setup_open: "Context", team_setup_template: "Template", team_setup_template_pick: "Fill the whole team from a template (chief: research, analysis, detailed scripts; members: characters and videos from the script):", team_setup_replace: "Replace the current context of {names} with the template?", team_setup_chief: "Chief: {name}", team_setup_too_long: "Context of {name} is longer than {max} characters.",
+    post_map_tab_auto: "4. Auto-approve", post_map_tab_auto_hint: "Approve a topic / tag once: its next videos post by themselves when the bot score (0-10, measured on this machine: sound, blank frames, resolution, length, hashtags, duplicates) reaches the minimum. Below it the bot still sends the approval card with the reasons. Patterns, comma separated: a topic (Long Tam), long-tam* (every topic starting with it), * (every video, even with no topic), #tag (a hashtag). Except narrows a rule. The Telegram command /tuduyet edits the same rules.", post_map_auto_col_id: "Rule", post_map_auto_col_label: "Name", post_map_auto_col_profile: "Source profile", post_map_auto_col_match: "Topics / tags", post_map_auto_col_match_hint: "Comma separated: Long Tam, long-tam*, *, #tag", post_map_auto_col_exclude: "Except", post_map_auto_col_exclude_hint: "Topics / tags left out, e.g. *-review", post_map_auto_col_min: "Score ≥", post_map_auto_col_min_hint: "Minimum bot score, 0-10", post_map_auto_col_on: "On", post_map_auto_all: "Every profile", post_map_auto_add: "Add rule", post_map_auto_remove: "Delete this rule", post_map_auto_none: "No rule yet. Press \"Approve + auto-approve this topic\" on an approval card in Telegram, or add one here.", post_map_auto_known: "Topics in use: {topics}", post_map_tag_pattern_hint: "Wider: Orange Cat* covers every topic starting with it, * covers every topic.",
     update_check: "Check for updates", update_available: "A new version of Muse2Tele is available", update_open: "See changes & update",
     update_title: "Update Muse2Tele", update_versions: "Installed: {local} → new: {remote} ({date})", update_unknown: "unknown (ZIP download)",
     update_changes: "What's new", update_no_changes: "No change list available.",
@@ -735,9 +852,11 @@ function icon(name, small = false) {
   svg.append(use);
   return svg;
 }
-let toastTimer;
+let toastTimer, toastEl;
 function toast(msg, isError = false) {
-  const el = $("toast");
+  const el = toastEl || (toastEl = $("toast"));
+  const host = document.fullscreenElement || document.body;  // a full-screen element only draws its own subtree
+  if (el.parentNode !== host) host.append(el);
   el.replaceChildren(icon(isError ? "alert" : "check", true), h("span", {}, msg));
   el.className = "toast" + (isError ? " error" : "");
   clearTimeout(toastTimer);
@@ -765,6 +884,7 @@ async function api(method, path, body, { raw = false } = {}) {
   return ct.includes("json") ? res.json() : res.text();
 }
 const enc = encodeURIComponent;
+const POST_SITES = ["fanpage", "tiktok", "youtube"];
 
 function maskProxy(p) {
   if (!p) return "";
@@ -965,8 +1085,8 @@ async function toggle(p, { quiet = false } = {}) {
   await refresh();
 }
 
-function modal(build, { wide = false, onDismiss = null } = {}) {
-  const root = $("modal-root");
+function modal(build, { wide = false, max = false, onDismiss = null } = {}) {
+  const root = document.fullscreenElement || $("modal-root");  // inside a full-screen dialog: draw there
   const opener = document.activeElement;
   const close = () => { bg.remove(); if (opener && opener.isConnected && opener.focus) opener.focus(); };
   const dismiss = () => (onDismiss ? onDismiss() : close());
@@ -975,6 +1095,7 @@ function modal(build, { wide = false, onDismiss = null } = {}) {
   const box = build(close);
   box.classList.add("modal");
   if (wide) box.classList.add("wide");
+  if (max) box.dataset.startMax = "1";  // opens maximized (the button still restores it)
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   bg.append(box);
@@ -997,7 +1118,10 @@ function modalHead(title, sub, close) {
   };
   maxBtn.onclick = () => setMax(!maxBtn.closest(".modal").classList.contains("max"), true);
   setMax(false, false);
-  if (store.get("foxprofile.modalMax") === "1") requestAnimationFrame(() => setMax(true, false));
+  requestAnimationFrame(() => {
+    const box = maxBtn.closest(".modal");
+    if (store.get("foxprofile.modalMax") === "1" || (box && box.dataset.startMax)) setMax(true, false);
+  });
   return h("div", { class: "modal-head" },
     h("div", {}, h("h2", {}, title), sub ? h("p", {}, sub) : null),
     h("div", { class: "head-btns" }, maxBtn,
@@ -1048,6 +1172,10 @@ function openEditor(p) {
     const [fanpage, fanpageRow] = tick(t("auto_post_fanpage"), p && p.auto_post_fanpage);
     const [tiktok, tiktokRow] = tick(t("auto_post_tiktok"), p && p.auto_post_tiktok);
     const [youtube, youtubeRow] = tick(t("auto_post_youtube"), p && p.auto_post_youtube);
+    const [inChat, inChatRow] = tick(t("video_delivery_chat"), p && p.video_delivery === "chat");
+    const directNow = p ? (p.post_direct || []) : POST_SITES;
+    const direct = POST_SITES.map((site) => [site, ...tick(t("post_direct_" + site), directNow.includes(site))]);
+    const bypass = h("input", { id: "f-bypass", value: p && p.proxy_bypass ? p.proxy_bypass : "", placeholder: "example.com, cdn.example.net", autocomplete: "off", class: "data" });
     const msg = h("div", { class: "msg", role: "status" });
     const geo = h("div");
     const say = (cls, text) => { msg.className = "msg " + cls; msg.textContent = text; };
@@ -1075,7 +1203,8 @@ function openEditor(p) {
       if (submitBtn) submitBtn.disabled = true;
       const body = { name: name.value.trim(), os_type: os.value, proxy: proxy.value.trim() || null,
         timezone: tz.value.trim(), locale: loc.value.trim(),
-        auto_post_fanpage: fanpage.checked, auto_post_tiktok: tiktok.checked, auto_post_youtube: youtube.checked };
+        auto_post_fanpage: fanpage.checked, auto_post_tiktok: tiktok.checked, auto_post_youtube: youtube.checked,
+        video_delivery: inChat.checked ? "chat" : "link", post_direct: direct.filter(([, box]) => box.checked).map(([site]) => site), proxy_bypass: bypass.value.trim() };
       if (!p) body.engine = engine.value;
       try {
         if (p) { await api("PATCH", `/profiles/${enc(p.name)}`, body); delete fingerprints[p.name]; toast(t("saved")); }
@@ -1096,7 +1225,10 @@ function openEditor(p) {
         h("div", { class: "hint", style: "margin-top:6px;font-size:12px;color:var(--ink-3)" }, t("geo_hint")),
         geo,
         h("div", { class: "box" }, h("div", { class: "box-title" }, t("auto_post_title")), fanpageRow, tiktokRow, youtubeRow,
-          h("div", { class: "hint" }, t("auto_post_hint")))),
+          h("div", { class: "hint" }, t("auto_post_hint")), inChatRow, h("div", { class: "hint" }, t("video_delivery_hint")),
+          h("div", { class: "box-title", style: "margin-top:10px" }, t("post_direct")),
+          h("div", { class: "inline-btns" }, ...direct.map(([, , row]) => row)), h("div", { class: "hint" }, t("post_direct_hint")),
+          field(t("proxy_bypass"), bypass, t("proxy_bypass_hint")))),
       h("div", { class: "modal-foot" },
         h("button", { type: "button", class: "btn btn-line", onclick: close }, t("cancel")),
         h("button", { class: "btn btn-act" }, p ? t("save") : t("create"))));
@@ -1370,7 +1502,7 @@ async function openTeam(teamId) {
       (cfg.teams || []).map((x) => h("button", { type: "button", role: "tab", "aria-selected": x.id === cfg.id ? "true" : "false",
         class: x.id === cfg.id ? "active" : "", title: x.group ? t("team_group_linked", { title: x.group_title || x.group }) : t("team_group_none"),
         onclick: () => { if (x.id !== cfg.id) go(x.id); } },
-        h("span", { class: "dot" + (x.group ? " on" : "") }), x.name, x.mode === "chief" ? " · " + t("team_tab_chief") : "")),
+        h("span", { class: "dot" + (x.group ? " on" : "") }), x.name, x.mode === "chief" ? " · " + t("team_tab_chief") : x.mode === "pm" ? " · " + t("team_tab_pm") : "")),
       h("button", { type: "button", class: "add", onclick: addTeam }, "＋ " + t("team_add")));
 
     const radios = (name, value, opts) => opts.map(([v, label, explain]) => {
@@ -1428,7 +1560,7 @@ async function openTeam(teamId) {
       box.checked = !(cfg.excluded || []).includes(n);
       const head = h("label", { class: "check" }, box, h("span", {}, n));
       // Tach khoi doi (ap dung ngay, khong can Luu): chi Muse dang trong doi theo cai dat da luu
-      if (cfg.mode !== "chief" || n === cfg.chief || (cfg.excluded || []).includes(n) || !(cfg.group_profiles || []).includes(n)) {
+      if (!["chief", "pm"].includes(cfg.mode) || n === cfg.chief || (cfg.excluded || []).includes(n) || !(cfg.group_profiles || []).includes(n)) {
         roles[n] = h("div", { class: "field member" }, head, input);
         return;
       }
@@ -1490,16 +1622,7 @@ async function openTeam(teamId) {
     const [videoOn, videoOnRow] = tick((cfg.features || []).includes("video"), t("skill_video_on"), t("skill_video_on_explain"));
     const [oneVideo, oneVideoRow] = tick(cfg.one_video, t("team_one_video"), t("team_one_video_explain"));
     const [showFailed, showFailedRow] = tick(cfg.show_failed_media, t("team_show_failed"), t("team_show_failed_explain"));
-    const channels = cfg.profiles.slice();
-    if (cfg.post_profile && !channels.includes(cfg.post_profile)) channels.unshift(cfg.post_profile);
-    const postProfile = h("select", { id: "f-post-profile", style: "max-width:320px" }, h("option", { value: "" }, t("team_post_profile_none")),
-      channels.map((n) => h("option", { value: n, selected: n === cfg.post_profile }, n)));
-    const postNote = h("div", { class: "msg err", style: "margin-top:6px" }, t("team_post_unmapped"));
-    const videoDetail = h("div", {}, oneVideoRow, showFailedRow,
-      h("div", { class: "sec-title" }, t("team_post_label")),
-      radios("post_mode", cfg.post_mode || "ask", [["off", t("team_post_off"), t("team_post_off_explain")],
-        ["ask", t("team_post_ask"), t("team_post_ask_explain")], ["auto", t("team_post_auto"), t("team_post_auto_explain")]]),
-      field(t("team_post_profile"), postProfile), postNote);
+    const videoDetail = h("div", {}, oneVideoRow, showFailedRow);
     const skillGrid = h("div", { class: "skill-grid" });
     const skillMsg = h("div", { class: "msg", role: "status" });
     const teamNow = () => { const lead = chief.value;
@@ -1515,7 +1638,6 @@ async function openTeam(teamId) {
       videoOn.checked = (tp.features || []).includes("video");
       if ("one_video" in st) oneVideo.checked = !!st.one_video;
       if ("show_failed_media" in st) showFailed.checked = !!st.show_failed_media;
-      if (st.post_mode) { const r = form.querySelector("input[name=post_mode][value=" + st.post_mode + "]"); if (r) r.checked = true; }
       templateUsed = tp.id !== cfg.skill || templateUsed;
       skillId = tp.id; dirty = true;
       renderSkills(); autoReset(); sync();
@@ -1588,10 +1710,44 @@ async function openTeam(teamId) {
       resetNote.textContent = t("team_reset_who", { names: who }) + (templateUsed ? " " + t("team_reset_template") : "");
       resetNote.style.display = reset.checked ? "" : "none";
     }
+    // Che do PM: 1 file skill .zip cho ca doi (tai len ngay khi chon, luu khi bam Luu)
+    let zipInfo = cfg.skill_zip && cfg.skill_zip.sha ? cfg.skill_zip : null;
+    const zipSize = (n) => n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB";
+    const zipNote = h("div", { class: "msg", role: "status" });
+    const zipBtn = h("button", { type: "button", class: "btn btn-line" });
+    const zipFile = h("input", { type: "file", accept: ".zip,application/zip", style: "display:none" });
+    const showZip = () => {
+      zipBtn.replaceChildren(icon("plus", true), t(zipInfo ? "skill_zip_change" : "skill_zip_pick"));
+      if (!zipInfo) { zipNote.className = "msg"; zipNote.textContent = t("skill_zip_none"); return; }
+      const fresh = zipInfo.sha !== ((cfg.skill_zip || {}).sha || "");
+      zipNote.className = "msg" + (fresh ? " ok" : "");
+      zipNote.textContent = t(fresh ? "skill_zip_new" : "skill_zip_current", { name: zipInfo.name, size: zipSize(zipInfo.size || 0) });
+    };
+    zipBtn.addEventListener("click", () => zipFile.click());
+    zipFile.addEventListener("change", async () => {
+      const f = zipFile.files[0]; zipFile.value = "";
+      if (!f) return;
+      zipNote.className = "msg"; zipNote.textContent = t("skill_zip_uploading"); zipBtn.disabled = true;
+      try {
+        const headers = { "Content-Type": "application/zip" };
+        if (token) headers.Authorization = "Bearer " + token;
+        const res = await fetch("/api/v1/settings/muse-team/skill-zip?name=" + encodeURIComponent(f.name), { method: "POST", headers, body: f });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(typeof j.detail === "string" ? j.detail : res.statusText);
+        zipInfo = j; dirty = true; showZip();
+      } catch (err) { zipNote.className = "msg err"; zipNote.textContent = err.message; }
+      finally { zipBtn.disabled = false; }
+    });
+    showZip();
+    const zipPart = h("div", {},
+      h("div", { class: "sec-title" }, t("skill_zip_label")),
+      h("p", { class: "explain" }, t("skill_zip_explain")),
+      h("div", { class: "inline-btns" }, zipBtn, zipFile), zipNote);
+    const leadLabel = h("div", { class: "sec-title" }, t("team_chief_label"));
+    const leadNote = h("div", { class: "hint", style: "margin-top:6px;font-size:12px;color:var(--ink-3)" }, t("team_chief_note"));
     const chiefPart = h("div", {},
       section(t("team_section_lead"), true,
-        h("div", { class: "sec-title" }, t("team_chief_label")),
-        chief, h("div", { class: "hint", style: "margin-top:6px;font-size:12px;color:var(--ink-3)" }, t("team_chief_note")),
+        leadLabel, chief, leadNote, zipPart,
         h("div", { class: "sec-title" }, t("team_approval_label")),
         radios("approval", cfg.approval, [["manual", t("team_approval_manual"), t("team_approval_manual_explain")],
           ["auto", t("team_approval_auto"), t("team_approval_auto_explain")]]),
@@ -1632,17 +1788,18 @@ async function openTeam(teamId) {
         msg.className = "msg"; msg.textContent = "";
         const mode = picked("mode") || "solo";
         if (!teamName.value.trim()) { msg.className = "msg err"; msg.textContent = t("team_name_missing"); teamName.focus(); return; }
-        if (mode === "chief" && !chief.value) { msg.className = "msg err"; msg.textContent = t("team_chief_missing"); return; }
+        const led = mode === "chief" || mode === "pm";
+        if (led && !chief.value) { msg.className = "msg err"; msg.textContent = t("team_chief_missing"); return; }
         const inTeam = (el) => el.querySelector("input[type=checkbox]").checked;
         const excluded = Object.entries(roles).filter(([, el]) => !inTeam(el)).map(([n]) => n);
         const others = Object.entries(roles).filter(([n]) => n !== chief.value && inGroup(n));
-        if (mode === "chief" && others.length && others.every(([, el]) => !inTeam(el))) {
+        if (led && others.length && others.every(([, el]) => !inTeam(el))) {
           msg.className = "msg err"; msg.textContent = t("team_no_members"); return;
         }
         const values = {};
         for (const [k, label, lo, hi] of NUMS) {
           const v = Number(nums[k].value);
-          if (mode === "chief" && (nums[k].value.trim() === "" || !Number.isInteger(v) || v < lo || v > hi)) {
+          if (led && (nums[k].value.trim() === "" || !Number.isInteger(v) || v < lo || v > hi)) {
             msg.className = "msg err"; msg.textContent = t("team_number_error", { label: t(label), lo, hi }); nums[k].focus(); return;
           }
           if (nums[k].value.trim() !== "" && Number.isInteger(v)) values[k] = v;
@@ -1650,9 +1807,15 @@ async function openTeam(teamId) {
         const setup = Object.fromEntries(Object.entries(setups).map(([n, p]) => [n, { lang: p.lang.value, context: p.area.value.trim() }]));
         const long = Object.entries(setup).find(([, v]) => v.context.length > MAX_CONTEXT);
         if (long) { msg.className = "msg err"; msg.textContent = t("team_setup_too_long", { name: long[0], max: MAX_CONTEXT }); return; }
-        const wipe = mode === "chief" && reset.checked;
+        // Doi PM co file .zip (moi / doi file): server xoa du lieu PM + ca doi roi bot cai skill cho tung Muse.
+        // Doi PM khong co .zip: giu du lieu Muse (chi xoa khi tick "Xoa du lieu Muse").
+        const pmSetup = mode === "pm" && !!zipInfo && (cfg.mode !== "pm" || zipInfo.sha !== ((cfg.skill_zip || {}).sha || ""));
+        const wipe = !pmSetup && led && reset.checked;
         const targets = changedSetup();
-        if (wipe) {
+        if (pmSetup) {
+          const team = [chief.value, ...others.filter(([, el]) => inTeam(el)).map(([n]) => n)];
+          if (!confirm(t("team_pm_reset_confirm", { names: team.join(", "), zip: zipInfo.name }))) return;
+        } else if (wipe) {
           const team = targets.length ? targets : [chief.value, ...others.filter(([, el]) => inTeam(el)).map(([n]) => n)];
           if (!confirm(t("team_reset_confirm", { names: team.join(", ") }) + (templateUsed ? "\n\n" + t("team_reset_template") : ""))) return;
         }
@@ -1660,10 +1823,10 @@ async function openTeam(teamId) {
           roles: Object.fromEntries(Object.entries(roles).map(([n, el]) => [n, el.querySelector("input:not([type])").value])),
           ...values, one_video: oneVideo.checked, show_failed_media: showFailed.checked, reset_data: wipe, reset_targets: wipe ? targets : null,
           reset_team_data: wipe && templateUsed, setup, task_lang: taskLang.value, skill: skillId, features: videoOn.checked ? ["video"] : [],
-          post_mode: picked("post_mode") || "ask", post_profile: postProfile.value };
+          post_mode: "off", post_profile: "", skill_zip: mode === "pm" && zipInfo ? { name: zipInfo.name, sha: zipInfo.sha } : null };
         if (!cfg.is_default) body.team_profiles = cfg.profiles.filter((n) => inGroup(n));
         save.disabled = true;
-        try { await api("PUT", "/settings/muse-team" + tq, body); close(); toast(t(wipe ? "team_saved_reset" : "team_saved", { name: body.name })); }
+        try { await api("PUT", "/settings/muse-team" + tq, body); close(); toast(t(pmSetup ? "team_saved_pm" : wipe ? "team_saved_reset" : "team_saved", { name: body.name })); }
         catch (err) { msg.className = "msg err"; msg.textContent = err.message; save.disabled = false; }
       },
     },
@@ -1671,15 +1834,17 @@ async function openTeam(teamId) {
         tabs, teamPart,
         h("div", { class: "sec-title" }, t("team_mode_label")),
         radios("mode", cfg.mode, [["solo", t("team_mode_solo"), t("team_mode_solo_explain")],
-          ["chief", t("team_mode_chief"), t("team_mode_chief_explain")]]),
+          ["chief", t("team_mode_chief"), t("team_mode_chief_explain")], ["pm", t("team_mode_pm"), t("team_mode_pm_explain")]]),
         chiefPart, msg),
       h("div", { class: "modal-foot" }, fullReset, h("span", { style: "flex:1" }),
         h("button", { type: "button", class: "btn btn-line", onclick: close }, t("cancel")), save));
     const sync = () => {
-      chiefPart.style.display = picked("mode") === "chief" ? "" : "none";
+      const pm = picked("mode") === "pm";
+      chiefPart.style.display = ["chief", "pm"].includes(picked("mode")) ? "" : "none";
+      zipPart.style.display = pm ? "" : "none";
+      leadLabel.textContent = t(pm ? "team_pm_label" : "team_chief_label");
+      leadNote.textContent = t(pm ? "team_pm_note" : "team_chief_note");
       videoDetail.style.display = videoOn.checked ? "" : "none";
-      const ch = mapped[postProfile.value] || {};
-      postNote.style.display = postProfile.value && !((ch.fanpages || []).length || ch.tiktok || ch.youtube) ? "" : "none";
       const shown = Object.entries(roles).filter(([n]) => n !== chief.value && inGroup(n)).map(([, el]) => el);
       shown.forEach((el) => { el.querySelector("input:not([type])").disabled = !el.querySelector("input[type=checkbox]").checked; });
       rolesBox.replaceChildren(...shown);
@@ -1724,9 +1889,68 @@ function checkLines(c) {
   else if (yt.status === "mismatch") out.yt.push([false, yt.message || t("post_map_check_yt_bad", { handle: yt.expected })]);
   return out;
 }
+// Ket qua "Xoa bai" (social_post/wipe_posts.py) -> [[ok, chu]]
+function wipeLines(w) {
+  if (!w) return [];
+  const site = { fanpage: "Facebook", youtube: "YouTube", tiktok: "TikTok" };
+  if (w.running) return [[true, t("post_map_wiping", { sites: (w.platforms || []).map((p) => site[p] || p).join(", ") })]];
+  const out = [[true, t("post_map_wipe_at", { at: w.at || "" })]];
+  if (w.error) out.push([false, t("post_map_check_error", { site: t("post_map_wipe"), message: w.error })]);
+  Object.entries(w.results || {}).forEach(([p, r]) => {
+    const name = (site[p] || p) + (r.target ? " " + r.target : "");
+    if (r.status === "ok") out.push([true, t("post_map_wipe_ok", { site: name, count: r.deleted || 0 })]);
+    else if (r.status === "no_target") out.push([false, t("post_map_wipe_no_target", { site: site[p] || p })]);
+    else out.push([false, t("post_map_check_error", { site: name, message: r.message || r.status })]);
+  });
+  return out;
+}
 function checkNodes(lines) {
   return lines.map(([ok, text]) => h("div", { class: "pm-line" + (ok ? "" : " bad") }, (ok ? "✓ " : "✗ ") + text));
 }
+// Posting map tables: drag the right edge of a header cell to narrow / widen that column (double-click: back to the
+// automatic width). The first drag freezes every column at its current width (table-layout: fixed), so one column
+// changes and the table gets wider / narrower with it. Widths are kept while the page stays open.
+const pmColWidths = {};
+function makeResizable(table, key) {
+  const ths = [...table.querySelectorAll("thead > tr:first-child > th")];
+  const total = () => { table.style.width = ths.reduce((a, x) => a + parseFloat(x.style.width || "0"), 0) + "px"; };
+  const fixAt = (widths) => { ths.forEach((x, i) => { x.style.width = widths[i] + "px"; }); table.classList.add("sized"); total(); };
+  const freeze = () => { if (!table.classList.contains("sized")) fixAt(ths.map((x) => x.getBoundingClientRect().width)); };
+  const saved = pmColWidths[key];
+  if (saved && saved.length === ths.length) fixAt(saved);
+  ths.forEach((cell, i) => {
+    const grip = h("span", { class: "pm-colgrip", title: t("post_map_col_resize_hint"), "aria-hidden": "true" });
+    grip.addEventListener("click", (e) => e.stopPropagation());
+    grip.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      delete pmColWidths[key];
+      ths.forEach((x) => { x.style.width = ""; });
+      table.classList.remove("sized");
+      table.style.width = "";
+    });
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation();
+      freeze();
+      const x0 = e.clientX, w0 = parseFloat(cell.style.width);
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add("on");
+      const move = (ev) => { cell.style.width = Math.max(48, Math.round(w0 + ev.clientX - x0)) + "px"; total(); };
+      const up = () => {
+        grip.removeEventListener("pointermove", move);
+        grip.removeEventListener("pointerup", up);
+        grip.removeEventListener("pointercancel", up);
+        grip.classList.remove("on");
+        pmColWidths[key] = ths.map((x) => parseFloat(x.style.width));
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+      grip.addEventListener("pointercancel", up);
+    });
+    cell.append(grip);
+  });
+}
+
 async function openPostMap() {
   let cfg;
   try { cfg = await api("GET", "/settings/post-map"); }
@@ -1734,116 +1958,693 @@ async function openPostMap() {
   const splitIds = (v) => [...new Set(v.split(/[\s,;]+/).map((x) => { const m = x.match(/[?&](?:id|asset_id)=(\d+)/); return m ? m[1] : x.trim(); }).filter(Boolean))];
   const handle = (v) => { const m = v.match(/tiktok\.com\/@([^/?#\s]+)/); return (m ? m[1] : v).trim().replace(/^@/, ""); };
   const ytHandle = (v) => { const m = v.match(/youtube\.com\/@([^/?#\s]+)/i); return (m ? m[1] : v).trim().replace(/^@/, ""); };
+  // Same as post_map.topic_key: 'Mèo Cam 3D!' -> 'meo-cam-3d'
+  const topicKey = (raw) => String(raw || "").replace(/đ/g, "d").replace(/Đ/g, "D").normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60).replace(/-+$/, "");
+  // Same as post_map.tag_key: a channel tag may be a pattern, 'Long Tâm *' -> 'long-tam*' ('*' = every topic)
+  const tagKey = (raw) => String(raw || "").split(/([*?])/).map((p) => (p === "*" || p === "?") ? p : topicKey(p)).join("")
+    .replace(/-*([*?])-*/g, "$1").replace(/^-+|-+$/g, "").slice(0, 60);
+  const PLATS = POST_SITES;
+  const SITE = { fanpage: "Fanpage", tiktok: "TikTok", youtube: "YouTube" };
+  const SITE_SHORT = { fanpage: "FB", tiktok: "TT", youtube: "YT" };
+  const SITE_LONG = { fanpage: "Facebook", tiktok: "TikTok", youtube: "YouTube" };
+  const RES = { fanpage: "fb", tiktok: "tt", youtube: "yt" };
+  const low = (k) => String(k || "").toLowerCase();
   const ticked = (r) => r.auto_post_fanpage || r.auto_post_tiktok || r.auto_post_youtube;
-  // Profiles that auto-post (or are already mapped) first, then the rest by name
-  const mappedRow = (r) => { const e = cfg.profiles[r.name]; return !!e && ((e.fanpages || []).length || e.tiktok || e.youtube); };
-  const sorted = [...cfg.rows].sort((a, b) => (ticked(b) || mappedRow(b)) - (ticked(a) || mappedRow(a)) || a.name.localeCompare(b.name));
-  modal((close) => {
-    const rows = {};
-    const chip = (label, onclick, title) => h("button", { type: "button", class: "pm-chip", title: title || label, onclick }, label);
-    const cards = sorted.map((r) => {
+  // Channel names (Page names, YouTube titles) from the map, the account scans and the inventory
+  const names = {};
+  let inv = cfg.inventory || {};
+  let savedOwner = {};  // "platform:key" -> profile holding it in the SAVED map
+  let chanTags = {};    // "platform:key lower case" -> {key as held, tks: [topic keys]}
+  let labels = {}, topicsOff = {}, stats = {};
+  const learn = (c) => {
+    Object.values(c.profiles || {}).forEach((e) => (e.fanpages || []).forEach((p) => { if (p.name) names["fanpage:" + low(p.id)] = p.name; }));
+    (c.rows || []).forEach((r) => {
+      (r.known_pages || []).forEach((p) => { if (p.name) names["fanpage:" + low(p.id)] = p.name; });
+      (r.known_youtube || []).forEach((y) => { if (y.name) names["youtube:" + low(y.handle)] = y.name; });
+    });
+    PLATS.forEach((plat) => ((c.inventory || {})[plat] || []).forEach((x) => { if (x.name) names[plat + ":" + low(x.key)] = x.name; }));
+    inv = c.inventory || inv;
+    savedOwner = {};
+    Object.entries(c.profiles || {}).forEach(([n, e]) => {
+      (e.fanpages || []).forEach((p) => { savedOwner["fanpage:" + low(p.id)] = n; });
+      if (e.tiktok) savedOwner["tiktok:" + low(e.tiktok)] = n;
+      [e.youtube, ...(e.youtube_more || [])].filter(Boolean).forEach((y) => { savedOwner["youtube:" + low(y)] = n; });
+    });
+    chanTags = {};
+    Object.entries(c.channel_topics || {}).forEach(([ck, tks]) => {
+      const i = ck.indexOf(":");
+      chanTags[ck.slice(0, i) + ":" + low(ck.slice(i + 1))] = { key: ck.slice(i + 1), tks: tks || [] };
+    });
+    labels = c.topic_labels || {};
+    topicsOff = c.topics_off || {};
+    stats = c.stats || {};
+  };
+  learn(cfg);
+  const nameOf = (plat, key) => names[plat + ":" + low(key)] || "";
+  const chanText = (plat, key) => plat === "fanpage" ? (nameOf(plat, key) ? nameOf(plat, key) + " (" + key + ")" : key) : "@" + key;
+  const chanShort = (plat, key) => plat === "fanpage" ? (nameOf(plat, key) || key) : "@" + key;
+  const labelOf = (tk) => labels[tk] || tk;
+  const invLabel = (plat, c) => (plat === "fanpage" ? (c.name ? c.name + " (" + c.key + ")" : c.key) : "@" + c.key + (c.name ? " — " + c.name : ""))
+    + (c.held ? "" : " " + t("post_map_not_held"));
+  const rowNames = cfg.rows.map((r) => r.name);
+  // picks[source][platform] = [{key, holder}]: where that source's videos go; holder "" = typed by hand
+  const destPicks = (c, name, plat) => (((c.destinations || {})[name] || {})[plat] || []).map((d) => ({ key: d.key, holder: d.holder || "" }));
+  const picks = Object.fromEntries(cfg.rows.map((r) => [r.name, Object.fromEntries(PLATS.map((plat) => [plat, destPicks(cfg, r.name, plat)]))]));
+  const mapped = (r) => PLATS.some((plat) => picks[r.name][plat].length > 0);
+  // Profiles that auto-post (or post somewhere) first, then the rest by name
+  const sorted = [...cfg.rows].sort((a, b) => (ticked(b) || mapped(b)) - (ticked(a) || mapped(a)) || a.name.localeCompare(b.name));
+  // A channel has one holder: an explicit pick anywhere wins, then the saved map, then an account that manages it
+  const pickedHolder = (plat, key) => {
+    for (const s of rowNames) { const o = picks[s][plat].find((x) => x.holder && low(x.key) === low(key)); if (o) return o.holder; }
+    return "";
+  };
+  const holderOf = (src, plat, item) => {
+    if (item.holder) return item.holder;
+    const found = pickedHolder(plat, item.key) || savedOwner[plat + ":" + low(item.key)];
+    if (found) return found;
+    const all = (inv[plat] || []).filter((c) => low(c.key) === low(item.key));
+    return (all.find((c) => c.holder === src) || all[0] || { holder: src }).holder;
+  };
+  const rbText = (req) => {
+    if (!req) return null;
+    const st = req.status || "queued";
+    const known = ["queued", "wipe", "kit", "apply", "done", "failed", "cancelled"].includes(st);
+    return [st !== "failed", t("post_map_rebrand_status", { at: req.updated || req.at || "", status: (known ? t("post_map_rb_" + st) : st) + (req.message ? " — " + req.message : "") })];
+  };
+  let leave = () => {};
+  const closeModal = modal((close) => {
+    const R = {};  // profile -> its row parts
+    // Pending tag edits, shared by tab 1 and tab 3, sent on Save
+    const tagsRemoved = new Set();  // JSON [platform, key as held, topic key]
+    let tagsAdded = [];             // {plat, key, label, tk, holder}
+    const ruleRows = [];            // tab 4: {id, idCell, label, profile, match, exclude, min, on, tr} per auto-approve rule
+    const offRemoved = new Set();   // JSON [source, topic key]
+
+    // Small inline input (instead of window.prompt, so it works in full screen too)
+    const inlineAsk = (host, { placeholder, title, label, onOk }) => {
+      host.querySelectorAll(":scope > .pm-ask").forEach((x) => x.remove());
+      const input = h("input", { autocomplete: "off", placeholder, title, "aria-label": label });
+      const box = h("div", { class: "pm-ask" });
+      const done = () => { const v = input.value.trim(); if (v && onOk(v) !== false) box.remove(); };
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); done(); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); box.remove(); }
+      });
+      box.append(input, h("button", { type: "button", class: "pm-mini", onclick: done }, t("post_map_inline_ok")),
+        h("button", { type: "button", class: "pm-x", title: t("cancel"), "aria-label": t("cancel"), onclick: () => box.remove() }, "×"));
+      host.append(box);
+      input.focus();
+    };
+
+    // Topics / tags of ONE channel: pills with x (pending removal, undo), pending additions dashed, + tag
+    const tagBox = (plat, key, holder) => {
+      const ck = plat + ":" + low(key);
+      const saved = chanTags[ck] || { key, tks: [] };
+      const box = h("div", { class: "pm-tags" });
+      saved.tks.forEach((tk) => {
+        const id = JSON.stringify([plat, saved.key, tk]);
+        const gone = tagsRemoved.has(id);
+        box.append(h("span", { class: "pm-tagpill" + (gone ? " removed" : "") }, h("span", {}, "🏷 " + labelOf(tk)),
+          gone
+            ? h("button", { type: "button", class: "pm-x", title: t("post_map_topic_undo"), "aria-label": t("post_map_topic_undo") + ": " + labelOf(tk), onclick: () => { tagsRemoved.delete(id); refresh(); } }, "↺")
+            : h("button", { type: "button", class: "pm-x", title: t("post_map_tag_remove"), "aria-label": t("post_map_tag_remove") + ": " + labelOf(tk), onclick: () => { tagsRemoved.add(id); refresh(); } }, "×")));
+      });
+      tagsAdded.filter((a) => a.plat === plat && low(a.key) === low(key)).forEach((a) => {
+        box.append(h("span", { class: "pm-tagpill added", title: t("post_map_tag_pending") }, h("span", {}, "🏷 " + a.label),
+          h("button", { type: "button", class: "pm-x", title: t("cancel"), "aria-label": t("cancel") + ": " + a.label, onclick: () => { tagsAdded = tagsAdded.filter((y) => y !== a); refresh(); } }, "×")));
+      });
+      box.append(h("button", { type: "button", class: "pm-mini", title: t("post_map_tag_add_hint"), onclick: () => inlineAsk(box, {
+        placeholder: t("post_map_tag_add_ph"), title: t("post_map_tag_add_hint") + "\n" + t("post_map_tag_pattern_hint"), label: t("post_map_tag_add_ph") + ": " + chanText(plat, key),
+        onOk: (label) => {
+          const tk = tagKey(label);
+          if (!tk) return false;
+          const id = JSON.stringify([plat, saved.key, tk]);
+          if (saved.tks.includes(tk)) tagsRemoved.delete(id);
+          else if (!tagsAdded.some((a) => a.plat === plat && low(a.key) === low(key) && a.tk === tk)) tagsAdded.push({ plat, key, label, tk, holder });
+          refresh();
+        } }) }, t("post_map_tag_add")));
+      return box;
+    };
+
+    // Rebrand status lines (tab 3), refreshed while a rebrand runs
+    let rbViews = [];  // [[platform, key, node]]
+    let lastRb = cfg.rebrands || {};
+    const rbFind = (plat, key) => lastRb[plat + ":" + key] || (Object.entries(lastRb).find(([k]) => low(k) === low(plat + ":" + key)) || [])[1];
+    const showRebrands = (data) => {
+      lastRb = data || {};
+      let running = false;
+      rbViews.forEach(([plat, key, node]) => {
+        const req = rbFind(plat, key);
+        const line = rbText(req);
+        node.replaceChildren(...(line ? checkNodes([line]) : []));
+        if (req && ["queued", "wipe", "kit", "apply"].includes(req.status)) running = true;
+      });
+      return running;
+    };
+    let rbPolling = false;
+    const pollRebrands = () => {
+      if (rbPolling) return;
+      rbPolling = true;
+      const tick = () => setTimeout(async () => {
+        if (!form.isConnected) { rbPolling = false; return; }
+        try { const now = await api("GET", "/settings/post-map"); if (showRebrands(now.rebrands)) return tick(); }
+        catch { return tick(); }
+        rbPolling = false;
+      }, 5000);
+      tick();
+    };
+
+    // Picking channels
+    const addPick = (src, plat, item) => {
+      if (picks[src][plat].some((x) => low(x.key) === low(item.key))) return;
+      if (item.name) names[plat + ":" + low(item.key)] = item.name;
+      if (item.holder) rowNames.forEach((s) => picks[s][plat].forEach((x) => { if (x.holder && low(x.key) === low(item.key)) x.holder = item.holder; }));
+      picks[src][plat].push({ key: item.key, holder: item.holder || "" });
+      renderPlat(plat); renderStats();
+    };
+    const askManual = (src, plat) => {
+      const what = plat === "fanpage" ? "post_map_pages" : "post_map_" + plat;
+      inlineAsk(R[src].cells[plat], {
+        placeholder: plat === "fanpage" ? "1234567890" : t(what + "_hint"), title: t(what + "_hint"), label: t(what) + ": " + src,
+        onOk: (raw) => {
+          const keys = plat === "fanpage" ? splitIds(raw) : [plat === "tiktok" ? handle(raw) : ytHandle(raw)];
+          const bad = keys.filter((k) => !k || (plat === "fanpage" ? !/^\d{5,25}$/.test(k) : /[\s/?#]/.test(k)));
+          if (bad.length || !keys.length) { toast(t("post_map_manual_bad", { site: SITE_LONG[plat], value: bad[0] || raw }), true); return false; }
+          keys.forEach((key) => addPick(src, plat, { key, holder: "" }));
+        } });
+    };
+    const ttConflicts = () => {
+      const by = {};
+      rowNames.forEach((s) => picks[s].tiktok.forEach((it) => { const hd = holderOf(s, "tiktok", it); (by[hd] = by[hd] || new Set()).add(low(it.key)); }));
+      return Object.entries(by).filter(([, keys]) => keys.size > 1).map(([hd, keys]) => [hd, [...keys]]);
+    };
+    const renderCell = (src, plat, conflicts) => {
+      const x = R[src];
+      const list = picks[src][plat];
+      const rows = list.map((item) => {
+        const holder = holderOf(src, plat, item);
+        const title = SITE_LONG[plat] + " " + chanText(plat, item.key) + "\n" + t("post_map_posted_from", { holder }) + (item.holder ? "" : "\n" + t("post_map_typed_hint"));
+        const chip = h("span", { class: "pm-chip" + (item.holder ? "" : " typed"), title },
+          h("span", { class: "pm-chip-label" }, chanShort(plat, item.key), holder !== src ? h("span", { class: "pm-holder" }, " · " + holder) : null),
+          h("button", { type: "button", class: "pm-x", title: t("post_map_route_remove"), "aria-label": t("post_map_route_remove") + ": " + chanText(plat, item.key),
+            onclick: () => { picks[src][plat] = picks[src][plat].filter((y) => y !== item); renderPlat(plat); renderStats(); const sel = R[src].cells[plat].querySelector("select"); if (sel) sel.focus(); } }, "×"));
+        return h("div", { class: "pm-pick" }, chip, tagBox(plat, item.key, holder));
+      });
+      // + Add a channel: every channel of that platform any profile's account manages, grouped by the profile posting it
+      const picked = new Set(list.map((y) => low(y.key)));
+      const choices = (inv[plat] || []).filter((c) => !picked.has(low(c.key)));
+      const groups = [...new Set(choices.map((c) => c.holder))].sort((a, b) => (b === src) - (a === src) || a.localeCompare(b));
+      const opts = [];
+      const add = h("select", { class: "pm-add", "aria-label": t("post_map_route_add") + ": " + src + " " + SITE_LONG[plat] },
+        h("option", { value: "" }, "+ " + t("post_map_route_add")),
+        ...groups.map((hd) => h("optgroup", { label: t("post_map_group", { holder: hd }) },
+          ...choices.filter((c) => c.holder === hd).map((c) => { opts.push(c); return h("option", { value: String(opts.length - 1) }, invLabel(plat, c)); }))),
+        h("option", { value: "manual" }, t("post_map_manual")));
+      add.onchange = () => {
+        const v = add.value;
+        add.value = "";
+        if (v === "manual") return askManual(src, plat);
+        const c = opts[Number(v)];
+        if (v !== "" && c) addPick(src, plat, { key: c.key, holder: c.holder, name: c.name });
+      };
+      const warns = plat === "tiktok" ? conflicts.filter(([hd]) => list.some((it) => holderOf(src, plat, it) === hd))
+        .map(([hd, keys]) => [false, t("post_map_tt_conflict", { holder: hd, accounts: keys.map((k) => "@" + k).join(", ") })]) : [];
+      x.cells[plat].replaceChildren(
+        list.length ? h("div", { class: "pm-picks" }, ...rows) : h("div", { class: "pm-empty" }, t("post_map_route_none")),
+        add, ...checkNodes(warns), x.res[RES[plat]]);
+    };
+    const checkMissing = (name) => {
+      const x = R[name];
+      const miss = PLATS.filter((p) => x.r["auto_post_" + p] && !picks[name][p].length).map((p) => SITE_LONG[p]);
+      x.warn.textContent = miss.length ? t("post_map_missing", { target: miss.join(" / ") }) : "";
+    };
+    // Topics this profile chose NOT to post: x forgets the choice (the bot asks again)
+    const renderOff = (name) => {
+      const box = R[name].off;
+      const tks = topicsOff[name] || [];
+      box.replaceChildren(...(tks.length ? [h("span", { class: "pm-off-label" }, t("post_map_off")), ...tks.map((tk) => {
+        const id = JSON.stringify([name, tk]);
+        const gone = offRemoved.has(id);
+        return h("span", { class: "pm-tagpill" + (gone ? " removed" : ""), title: t("post_map_off_hint") }, h("span", {}, "🏷 " + labelOf(tk)),
+          gone
+            ? h("button", { type: "button", class: "pm-x", title: t("post_map_topic_undo"), "aria-label": t("post_map_topic_undo") + ": " + labelOf(tk), onclick: () => { offRemoved.delete(id); renderOff(name); } }, "↺")
+            : h("button", { type: "button", class: "pm-x", title: t("post_map_off_remove"), "aria-label": t("post_map_off_remove") + ": " + labelOf(tk), onclick: () => { offRemoved.add(id); renderOff(name); } }, "×"));
+      })] : []));
+    };
+    const renderPlat = (plat) => {
+      const conflicts = plat === "tiktok" ? ttConflicts() : [];
+      rowNames.forEach((n) => { renderCell(n, plat, conflicts); checkMissing(n); });
+    };
+    const renderAll = () => PLATS.forEach(renderPlat);
+    const refresh = () => { renderAll(); renderStats(); };
+    // Empty platform + exactly one account found by the last check: pick it (kept only when the owner presses Save)
+    const autofill = (row) => {
+      const done = [];
+      const own = (plat, key) => savedOwner[plat + ":" + low(key)] || pickedHolder(plat, key) || row.name;
+      const kt = row.known_tiktok || "";
+      const ttBusy = rowNames.some((s) => picks[s].tiktok.some((it) => holderOf(s, "tiktok", it) === row.name && low(it.key) !== low(kt)));
+      if (row.auto_post_tiktok && kt && !picks[row.name].tiktok.length && !ttBusy) { picks[row.name].tiktok.push({ key: kt, holder: own("tiktok", kt) }); done.push("TikTok"); }
+      const ky = row.known_youtube || [];
+      if (row.auto_post_youtube && ky.length === 1 && !picks[row.name].youtube.length) { picks[row.name].youtube.push({ key: ky[0].handle, holder: own("youtube", ky[0].handle) }); done.push("YouTube"); }
+      if (done.length) R[row.name].filled.textContent = t("post_map_autofilled", { targets: done.join(", ") });
+    };
+    const collectTable = () => ({
+      settings: Object.fromEntries(rowNames.map((n) => [n, { max_per_day: Number(R[n].perDay.value) || 0, hours: R[n].hours.value.trim(), caption_lang: R[n].capLang.value }])),
+      routes: Object.fromEntries(rowNames.map((n) => [n, Object.fromEntries(PLATS.map((p) => [p, picks[n][p].map((it) => {
+        const o = { key: it.key };
+        const holder = it.holder || pickedHolder(p, it.key);
+        if (holder) o.holder = holder;
+        if (p === "fanpage" && nameOf(p, it.key)) o.name = nameOf(p, it.key);
+        return o;
+      })]))])),
+      tags_removed: [...tagsRemoved].map((s) => JSON.parse(s)),
+      tags_added: tagsAdded.map((a) => [a.plat, a.key, a.label, a.holder || ""]),
+      off_removed: [...offRemoved].map((s) => JSON.parse(s)),
+      auto_rules: ruleRows.map((r) => ({ id: r.id, label: r.label.value.trim(), profile: r.profile.value || "*",
+        match: r.match.value, exclude: r.exclude.value, min: r.min.value.trim() === "" ? 8 : Number(r.min.value), on: r.on.checked })),
+    });
+    let baseline = "";
+    const isDirty = () => JSON.stringify(collectTable()) !== baseline;
+    // After a save: what the server holds now is the truth, pending tag edits are done
+    const adoptSaved = (resp, resetPicks) => {
+      learn(resp);
+      tagsRemoved.clear(); tagsAdded = []; offRemoved.clear();
+      if (resetPicks) rowNames.forEach((n) => PLATS.forEach((p) => { picks[n][p] = destPicks(resp, n, p); }));
+      const savedRules = resp.auto_rules || [];  // new rules got their id (A<n>) on save
+      if (savedRules.length === ruleRows.length) ruleRows.forEach((r, i) => { r.id = savedRules[i].id; r.idCell.textContent = r.id; });
+      rowNames.forEach(renderOff);
+      refresh();
+      baseline = JSON.stringify(collectTable());
+    };
+
+    // Tab 1: one row per source profile
+    const td = (...kids) => h("td", {}, ...kids);
+    const sources = sorted.map((r) => {
       const entry = cfg.profiles[r.name] || { fanpages: [], tiktok: "", youtube: "" };
-      const pages = h("input", { autocomplete: "off", "aria-label": t("post_map_pages") + ": " + r.name, placeholder: "1234567890, 9876543210", class: "data" });
-      pages.value = (entry.fanpages || []).map((p) => p.id).join(", ");
-      const tiktok = h("input", { autocomplete: "off", "aria-label": t("post_map_tiktok") + ": " + r.name, placeholder: "@username" });
-      tiktok.value = entry.tiktok ? "@" + entry.tiktok : "";
-      const youtube = h("input", { autocomplete: "off", "aria-label": t("post_map_youtube") + ": " + r.name, placeholder: "@handle" });
-      youtube.value = entry.youtube ? "@" + entry.youtube : "";
       const perDay = h("input", { type: "number", min: 0, max: 100, step: 1, class: "data", "aria-label": t("post_map_per_day") + ": " + r.name });
       perDay.value = entry.max_per_day || 0;
       const hours = h("input", { autocomplete: "off", placeholder: "11-13, 19-23", "aria-label": t("post_map_hours") + ": " + r.name });
       hours.value = entry.hours || "";
       const capLang = h("select", { "aria-label": t("post_map_caption_lang") + ": " + r.name },
         Object.entries(cfg.langs || {}).map(([k, v]) => h("option", { value: k, selected: k === (entry.caption_lang || "") }, v)));
-
-      // Per platform: suggestions from the last scan / check + that platform's check result
-      const sugg = { fb: h("div", { class: "pm-sugg" }), tt: h("div", { class: "pm-sugg" }), yt: h("div", { class: "pm-sugg" }) };
       const res = { fb: h("div"), tt: h("div"), yt: h("div") };
-      const head = h("div", { class: "pm-head-check" });
+      const head = h("div");
       const filled = h("span", { class: "pm-filled" });
-      const warn = h("div", { class: "msg err", style: "margin-top:8px" });
-      const check = () => {
-        const miss = [r.auto_post_fanpage && !splitIds(pages.value).length && "Fanpage", r.auto_post_tiktok && !handle(tiktok.value) && "TikTok",
-          r.auto_post_youtube && !ytHandle(youtube.value) && "YouTube"].filter(Boolean);
-        warn.textContent = miss.length ? t("post_map_missing", { target: miss.join(" / ") }) : "";
-        warn.style.display = miss.length ? "" : "none";
-      };
-      const showKnown = (row) => {
-        const kp = row.known_pages || [], kt = row.known_tiktok || "", ky = row.known_youtube || [];
-        sugg.fb.replaceChildren(h("span", { class: "pm-sugg-label" }, kp.length ? t("post_map_known") : t("post_map_known_none")),
-          ...kp.map((k) => chip("+ " + (k.name || k.id), () => { const ids = splitIds(pages.value); if (!ids.includes(k.id)) pages.value = [...ids, k.id].join(", "); check(); }, k.id)));
-        sugg.tt.replaceChildren(h("span", { class: "pm-sugg-label" }, kt ? t("post_map_known_tt") : t("post_map_known_tt_none")),
-          ...(kt ? [chip("@" + kt, () => { tiktok.value = "@" + kt; check(); })] : []));
-        sugg.yt.replaceChildren(h("span", { class: "pm-sugg-label" }, ky.length ? t("post_map_known_yt") : t("post_map_known_yt_none")),
-          ...ky.map((c) => chip((c.name || c.handle) + " · @" + c.handle, () => { youtube.value = "@" + c.handle; check(); })));
-        // Empty field + exactly one known account: fill it (saved only when the owner presses Save)
-        const auto = [];
-        if (!tiktok.value.trim() && kt && r.auto_post_tiktok) { tiktok.value = "@" + kt; auto.push("TikTok"); }
-        if (!youtube.value.trim() && ky.length === 1 && r.auto_post_youtube) { youtube.value = "@" + ky[0].handle; auto.push("YouTube"); }
-        if (auto.length) filled.textContent = t("post_map_autofilled", { targets: auto.join(", ") });
-        check();
-      };
+      const warn = h("div", { class: "pm-warn", role: "status" });
+      const off = h("div", { class: "pm-off" });
       const showCheck = (c) => {
         const lines = checkLines(c);
         head.replaceChildren(...checkNodes(lines.head));
         res.fb.replaceChildren(...checkNodes(lines.fb)); res.tt.replaceChildren(...checkNodes(lines.tt)); res.yt.replaceChildren(...checkNodes(lines.yt));
       };
-      showKnown(r); showCheck(r.check);
+      showCheck(r.check);
       const poll = () => setTimeout(async () => {
-        if (!document.body.contains(head)) return;
+        if (!head.isConnected) return;
         try {
           const now = await api("GET", "/settings/post-map");
           const row = now.rows.find((x) => x.name === r.name);
           showCheck(row && row.check);
           if (row && row.check && row.check.running) { poll(); return; }
-          // The check may have written empty slots into the map: show them, so Save does not blank them again
-          const e = (now.profiles || {})[r.name] || {};
-          if (!pages.value.trim() && (e.fanpages || []).length) pages.value = e.fanpages.map((p) => p.id).join(", ");
-          if (!tiktok.value.trim() && e.tiktok) tiktok.value = "@" + e.tiktok;
-          if (!youtube.value.trim() && e.youtube) youtube.value = "@" + e.youtube;
-          if (row) showKnown(row);
+          // The check may have found new channels / filled the map: offer them and show what is now held
+          learn(now);
+          PLATS.forEach((p) => {
+            const d = destPicks(now, r.name, p);
+            if (!picks[r.name][p].length && d.length) picks[r.name][p] = d;
+          });
+          if (row) autofill(row);
+          refresh();
         } catch { poll(); }
       }, 3000);
       if (r.check && r.check.running) poll();
-      const checkBtn = h("button", { type: "button", class: "btn btn-line pm-check", onclick: async () => {
-        try { const out = await api("POST", "/settings/post-map/check/" + encodeURIComponent(r.name)); showCheck((out.rows.find((x) => x.name === r.name) || {}).check); poll(); }
-        catch (err) { showCheck({ running: false, at: "", error: err.message }); }
+      const checkBtn = h("button", { type: "button", class: "btn btn-line", onclick: async () => {
+        // The check compares against the saved map, so save the table first
+        try {
+          adoptSaved(await api("PUT", "/settings/post-map/table", collectTable()), false);
+          const out = await api("POST", "/settings/post-map/check/" + encodeURIComponent(r.name));
+          showCheck((out.rows.find((x) => x.name === r.name) || {}).check); poll();
+        } catch (err) { showCheck({ running: false, at: "", error: err.message }); }
       } }, icon("reload", true), t("post_map_check"));
-      [pages, tiktok, youtube].forEach((i) => i.addEventListener("input", check));
+      // Xoa bai (social_post/wipe_posts.py): chi kenh DA LUU ma profile nay giu, khong hoan tac
+      const wipeLine = h("div");
+      const showWipe = (w) => wipeLine.replaceChildren(...checkNodes(wipeLines(w)));
+      showWipe(r.wipe);
+      const pollWipe = () => setTimeout(async () => {
+        if (!wipeLine.isConnected) return;
+        try {
+          const now = await api("GET", "/settings/post-map");
+          const row = now.rows.find((x) => x.name === r.name);
+          showWipe(row && row.wipe);
+          if (row && row.wipe && row.wipe.running) pollWipe();
+        } catch { pollWipe(); }
+      }, 5000);
+      if (r.wipe && r.wipe.running) pollWipe();
+      const ytSaved = [entry.youtube, ...(entry.youtube_more || [])].filter(Boolean);
+      const wipeTargets = [["fanpage", "Facebook", (entry.fanpages || []).map((p) => p.name || p.id).join(", ")],
+        ["youtube", "YouTube", ytSaved.map((y) => "@" + y).join(", ")], ["tiktok", "TikTok", entry.tiktok ? "@" + entry.tiktok : ""]];
+      const wipeBoxes = wipeTargets.map(([key, site, target]) => {
+        const box = h("input", { type: "checkbox", disabled: !target });
+        box.checked = !!target;
+        return [key, box, h("label", { class: "opt" }, box, h("div", {}, h("span", {}, site + ": " + (target || t("post_map_wipe_none")))))];
+      });
+      const keepToday = h("input", { type: "checkbox" });
+      keepToday.checked = true;
+      const goWipe = h("button", { type: "button", class: "btn btn-danger" }, icon("trash", true), t("post_map_wipe_go"));
+      const wipeTr = h("tr", { class: "pm-panel-row", hidden: true });
+      wipeTr.append(h("td", { colspan: 7 }, h("div", { class: "box", style: "border-color:var(--err)" },
+        h("p", { style: "margin:0 0 8px;font-size:13px" }, t("post_map_wipe_explain", { name: r.name })),
+        ...wipeBoxes.map((x) => x[2]),
+        h("label", { class: "opt" }, keepToday, h("div", {}, h("span", {}, t("post_map_wipe_keep_today")))),
+        h("div", { style: "display:flex;gap:8px;margin-top:8px" }, goWipe,
+          h("button", { type: "button", class: "btn btn-line", onclick: () => { wipeTr.hidden = true; } }, t("cancel"))))));
+      goWipe.addEventListener("click", async () => {
+        const platforms = wipeBoxes.filter(([, box]) => box.checked).map(([key]) => key);
+        if (!platforms.length) return toast(t("post_map_wipe_pick"), true);
+        const sites = wipeTargets.filter(([key]) => platforms.includes(key)).map(([, site, target]) => site + " " + target).join(", ");
+        if (!(await confirmDialog(t("post_map_wipe_confirm", { name: r.name, sites }), t("post_map_wipe_go"), true))) return;
+        goWipe.disabled = true;
+        try {
+          const out = await api("POST", "/settings/post-map/wipe/" + encodeURIComponent(r.name), { platforms, keep_today: keepToday.checked });
+          showWipe((out.rows.find((x) => x.name === r.name) || {}).wipe); wipeTr.hidden = true; pollWipe();
+        } catch (err) { toast(err.message, true); }
+        goWipe.disabled = false;
+      });
+      const wipeBtn = h("button", { type: "button", class: "btn btn-line", title: t("post_map_wipe_hint"),
+        onclick: () => { wipeTr.hidden = !wipeTr.hidden; } }, icon("trash", true), t("post_map_wipe"));
 
-      const plat = (name, on, label, input, hint, key) => h("div", { class: "pm-plat" + (on ? " on" : "") },
-        h("div", { class: "pm-plat-head" }, h("b", {}, name), h("span", { class: "pm-tag" }, on ? t("post_map_tag_on") : t("post_map_tag_off"))),
-        field(label, input, hint), sugg[key], res[key]);
-      rows[r.name] = { pages, tiktok, youtube, perDay, hours, capLang };
-      const card = h("div", { class: "pm-card" + (ticked(r) ? "" : " idle") },
-        h("div", { class: "pm-card-head" }, h("b", { class: "pm-name" }, r.name), filled, checkBtn),
-        head,
-        h("div", { class: "pm-grid" },
-          plat("Facebook", r.auto_post_fanpage, t("post_map_pages"), pages, t("post_map_pages_hint"), "fb"),
-          plat("TikTok", r.auto_post_tiktok, t("post_map_tiktok"), tiktok, t("post_map_tiktok_hint"), "tt"),
-          plat("YouTube", r.auto_post_youtube, t("post_map_youtube"), youtube, t("post_map_youtube_hint"), "yt")),
-        h("div", { class: "pm-grid pm-opts" }, field(t("post_map_per_day"), perDay, t("post_map_per_day_hint")), field(t("post_map_hours"), hours, t("post_map_hours_hint")),
-          field(t("post_map_caption_lang"), capLang, t("post_map_caption_lang_hint"))),
-        warn);
-      card.dataset.name = r.name.toLowerCase();
-      card.dataset.ticked = ticked(r) || mappedRow(r) ? "1" : "";
-      return card;
+      const ap = h("div", { class: "pm-ap" }, ...PLATS.map((p) => h("b", { class: r["auto_post_" + p] ? "" : "off",
+        title: SITE_LONG[p] + ": " + t(r["auto_post_" + p] ? "post_map_tag_on" : "post_map_tag_off") }, SITE_SHORT[p])));
+      const cells = Object.fromEntries(PLATS.map((p) => [p, h("td", {})]));
+      const mainTr = h("tr", { class: "pm-main" },
+        h("th", { scope: "row" }, h("b", { class: "pm-name" }, r.name), ap, h("div", { class: "pm-acts" }, checkBtn, wipeBtn), filled, head, wipeLine, off, warn),
+        ...PLATS.map((p) => cells[p]), td(perDay), td(hours), td(capLang));
+      const body = h("tbody", { class: "pm-src" + (ticked(r) ? "" : " idle") }, mainTr, wipeTr);
+      body.dataset.name = r.name.toLowerCase();
+      body.dataset.ticked = ticked(r) || mapped(r) ? "1" : "";
+      R[r.name] = { r, cells, res, warn, filled, off, perDay, hours, capLang, body };
+      return body;
+    });
+    // No autofill on open: routes are explicit now, a channel the owner removed must not come back (only after a check)
+
+    // Tab 2: proxy only
+    const proxyRows = sorted.map((r) => {
+      const directBoxes = POST_SITES.map((site) => {
+        const box = h("input", { type: "checkbox", "aria-label": r.name + ": " + t("post_map_direct") + " — " + t("post_direct_" + site) });
+        box.checked = (r.post_direct || []).includes(site);
+        return [site, box];
+      });
+      R[r.name].directBoxes = directBoxes;
+      R[r.name].directWas = (r.post_direct || []).join(",");
+      const tr = h("tr", {},
+        h("th", { scope: "row" }, h("b", { class: "pm-name" }, r.name)),
+        h("td", {}, h("span", { class: "pm-proxy" + (r.has_proxy ? "" : " none") }, t(r.has_proxy ? "post_map_has_proxy" : "post_map_no_proxy"))),
+        ...directBoxes.map(([site, box]) => h("td", { class: "pm-c" }, h("label", { class: "pm-tick", title: t("post_direct_" + site) }, box))),
+        h("td", { class: "pm-note" }, t(r.has_proxy ? "post_map_direct_next" : "post_map_direct_no_proxy")));
+      tr.dataset.name = r.name.toLowerCase();
+      tr.dataset.ticked = sources[sorted.indexOf(r)].dataset.ticked;
+      return tr;
     });
 
-    // Toolbar: filter by name, show only profiles that auto-post / are mapped
-    const anyTicked = cards.some((c) => c.dataset.ticked);
+    // Tab 3: every channel any profile's account manages, with its numbers, tags and Rebrand
+    const fmt = (n) => (n == null || n === "" || isNaN(Number(n)) ? null : Number(n).toLocaleString(lang === "vi" ? "vi-VN" : "en-US"));
+    const num = (n) => { const v = fmt(n); return v == null ? h("span", { class: "pm-dim" }, "—") : h("span", { class: "data" }, v); };
+    const delta = (n) => {
+      const v = Number(n);
+      if (n == null || n === "" || isNaN(v)) return null;
+      return h("span", { class: "data pm-delta " + (v > 0 ? "up" : v < 0 ? "down" : ""), title: t("post_map_st_delta_hint") }, (v > 0 ? "+" : v < 0 ? "−" : "±") + fmt(Math.abs(v)));
+    };
+    const safeUrl = (u) => (/^https?:\/\//i.test(String(u || "")) ? String(u) : "");
+    const chanUrl = (c, st) => safeUrl(st.url) || (c.plat === "fanpage" ? "https://www.facebook.com/" + encodeURIComponent(c.key)
+      : c.plat === "tiktok" ? "https://www.tiktok.com/@" + encodeURIComponent(c.key) : "https://www.youtube.com/@" + encodeURIComponent(c.key));
+    const statOf = (c) => stats[c.plat + ":" + low(c.key)] || null;
+    const sourcesOf = (c) => rowNames.filter((n) => picks[n][c.plat].some((x) => low(x.key) === low(c.key)));
+    const tagsOf = (c) => ((chanTags[c.plat + ":" + low(c.key)] || {}).tks || []).map(labelOf);
+    const channels = () => PLATS.flatMap((plat) => (inv[plat] || []).map((x) => Object.assign({ plat }, x)));
+    const ST_COLS = [
+      ["channel", "post_map_st_channel", (c) => low(c.name || nameOf(c.plat, c.key) || c.key)],
+      ["platform", "post_map_st_platform", (c) => PLATS.indexOf(c.plat)],
+      ["holder", "post_map_col_profile", (c) => low(c.holder)],
+      ["sources", "post_map_st_sources", (c) => low(sourcesOf(c).join(", "))],
+      ["tags", "post_map_st_tags", (c) => low(tagsOf(c).join(", "))],
+      ["followers", "post_map_st_followers", (c) => (statOf(c) || {}).followers, true],
+      ["views", "post_map_st_views", (c) => (statOf(c) || {}).views, true],
+      ["posts", "post_map_st_posts", (c) => (statOf(c) || {}).posts, true],
+      ["best", "post_map_st_best", (c) => ((statOf(c) || {}).best || {}).views, true],
+      ["yt28", "post_map_st_yt28", (c) => (statOf(c) || {}).views_28d, true],
+      ["at", "post_map_st_at", (c) => (statOf(c) || {}).at || ""],
+    ];
+    let sortCol = "", sortDir = 1;
+    const baseOrder = (a, b) => a.holder.localeCompare(b.holder) || PLATS.indexOf(a.plat) - PLATS.indexOf(b.plat)
+      || (a.name || nameOf(a.plat, a.key) || a.key).localeCompare(b.name || nameOf(b.plat, b.key) || b.key);
+    const statQuery = () => search.value.trim().toLowerCase();
+    const statsBody = h("tbody");
+    const statsHeads = [];
+    const statsTable = h("table", { class: "pm-grid stats" });
+    const openRebrand = (c) => {
+      const channel = SITE[c.plat] + " " + chanText(c.plat, c.key);
+      const topic = h("input", { id: "pm-rb-topic", autocomplete: "off", list: "pm-rb-topics", placeholder: t("post_map_rebrand_topic_ph") });
+      const note = h("textarea", { id: "pm-rb-note", rows: 2 });
+      const keep = h("input", { type: "checkbox" });
+      const msgEl = h("div", { class: "msg", role: "status" });
+      const go = h("button", { type: "button", class: "btn btn-danger" }, icon("reload", true), t("post_map_rebrand_go"));
+      const dirty = isDirty();
+      const closeRb = modal((closeD) => h("div", {},
+        modalHead(t("post_map_rebrand_title", { channel }), c.held ? null : t("post_map_not_held"), closeD),
+        h("div", { class: "modal-body" },
+          h("p", { class: "explain" }, t("post_map_rebrand_explain", { channel, holder: c.holder })),
+          dirty ? h("div", { class: "note" }, icon("alert", true), h("span", {}, t("post_map_rebrand_unsaved"))) : null,
+          field(t("post_map_rebrand_topic"), topic, t("post_map_rebrand_topic_hint")),
+          h("datalist", { id: "pm-rb-topics" }, ...Object.values(labels).map((l) => h("option", { value: l }))),
+          field(t("post_map_rebrand_note"), note),
+          h("label", { class: "check" }, keep, h("span", {}, t("post_map_rebrand_keep"))), msgEl),
+        h("div", { class: "modal-foot" }, h("button", { type: "button", class: "btn btn-line", onclick: closeD }, t("cancel")), go)), { wide: true });
+      go.addEventListener("click", async () => {
+        if (!(await confirmDialog(t("post_map_rebrand_confirm", { channel }), t("post_map_rebrand_go"), true))) return;
+        go.disabled = true;
+        msgEl.className = "msg"; msgEl.textContent = "";
+        try {
+          // Rebrand takes the channel out of every route and tag at once: save the table first, then show the new map
+          if (isDirty()) adoptSaved(await api("PUT", "/settings/post-map/table", collectTable()), false);
+          const out = await api("POST", "/settings/post-map/rebrand", { platform: c.plat, key: c.key, note: note.value.trim(), keep_name: keep.checked,
+            topic: topic.value.trim(), holder: c.holder });
+          adoptSaved(out, true);
+          closeRb(); toast(t("post_map_rebrand_started", { channel }));
+          if (showRebrands(out.rebrands)) pollRebrands();
+        } catch (err) { msgEl.className = "msg err"; msgEl.textContent = err.message; go.disabled = false; }
+      });
+    };
+    const renderStats = () => {
+      const q = statQuery();
+      const col = ST_COLS.find((x) => x[0] === sortCol);
+      const list = channels().filter((c) => !q || [c.holder, c.key, c.name || nameOf(c.plat, c.key), ...sourcesOf(c)].some((v) => low(v).includes(q)));
+      list.sort((a, b) => {
+        if (col) {
+          const va = col[2](a), vb = col[2](b);
+          const ea = va == null || va === "", eb = vb == null || vb === "";
+          if (ea !== eb) return ea ? 1 : -1;  // no value: always last
+          if (!ea) { const d = col[3] ? Number(va) - Number(vb) : String(va).localeCompare(String(vb)); if (d) return d * sortDir; }
+        }
+        return baseOrder(a, b);
+      });
+      statsHeads.forEach(([id, th]) => { if (id === sortCol) th.setAttribute("aria-sort", sortDir > 0 ? "ascending" : "descending"); else th.removeAttribute("aria-sort"); });
+      rbViews = [];
+      statsBody.replaceChildren(...(list.length ? list.map((c) => {
+        const st = statOf(c);
+        const s = st || {};
+        const url = chanUrl(c, s);
+        const nm = c.name || nameOf(c.plat, c.key);
+        const status = h("div", { class: "pm-rb-status" });
+        rbViews.push([c.plat, c.key, status]);
+        const best = s.best && (s.best.title || s.best.views != null) ? h("div", { class: "pm-best" },
+          safeUrl(s.best.url) ? h("a", { href: safeUrl(s.best.url), target: "_blank", rel: "noopener noreferrer", title: s.best.title || "" }, s.best.title || "—") : h("span", { title: s.best.title || "" }, s.best.title || "—"),
+          fmt(s.best.views) != null ? h("span", { class: "data pm-dim" }, t("post_map_st_views_n", { n: fmt(s.best.views) })) : null) : h("span", { class: "pm-dim" }, "—");
+        const yt = c.plat !== "youtube" ? h("span", { class: "pm-dim" }, "—")
+          : h("div", {}, num(s.views_28d), fmt(s.watch_hours_28d) != null ? h("div", { class: "pm-dim" }, t("post_map_st_hours", { n: fmt(s.watch_hours_28d) })) : null);
+        return h("tr", {},
+          h("th", { scope: "row" }, h("a", { href: url, target: "_blank", rel: "noopener noreferrer", class: "pm-chan" }, chanLabel(c, nm)),
+            c.plat === "fanpage" && nm ? h("div", { class: "data pm-dim" }, c.key) : null,
+            h("div", { class: "pm-rb" }, h("button", { type: "button", class: "btn btn-line pm-rb-btn", title: t("post_map_rebrand_hint"), "aria-label": t("post_map_rebrand") + ": " + chanText(c.plat, c.key),
+              onclick: () => openRebrand(c) }, "↻ " + t("post_map_rebrand")), status)),
+          td(SITE_LONG[c.plat]),
+          td(h("span", {}, c.holder), c.held ? null : h("div", { class: "pm-dim" }, t("post_map_not_held"))),
+          td(...(sourcesOf(c).length ? [sourcesOf(c).join(", ")] : [h("span", { class: "pm-dim" }, t("post_map_st_no_source"))])),
+          td(tagBox(c.plat, c.key, c.holder)),
+          td(num(s.followers), " ", delta(s.followers_delta)),
+          td(num(s.views), " ", delta(s.views_delta)),
+          td(num(s.posts)),
+          h("td", { class: "pm-bestcell" }, best),
+          td(yt),
+          td(st && s.at ? h("span", { class: "data" }, s.at) : h("span", { class: "pm-dim" }, t("post_map_st_none")),
+            s.error ? h("div", { class: "pm-line bad" }, s.error) : null));
+      }) : [h("tr", {}, h("td", { colspan: ST_COLS.length, class: "pm-empty" }, t("post_map_st_no_channel")))]));
+      if (showRebrands(lastRb)) pollRebrands();
+    };
+    const chanLabel = (c, nm) => (c.plat === "fanpage" ? nm || c.key : "@" + c.key + (nm ? " — " + nm : ""));
+    statsTable.append(h("thead", {}, h("tr", {}, ...ST_COLS.map(([id, key, , isNum]) => {
+      const hint = { followers: "post_map_st_delta_hint", views: "post_map_st_delta_hint", yt28: "post_map_st_yt28_hint" }[id];
+      const th = h("th", { scope: "col", title: hint ? t(hint) : null },
+        h("button", { type: "button", class: "pm-sortbtn", onclick: () => {
+          if (sortCol === id) sortDir = -sortDir; else { sortCol = id; sortDir = isNum ? -1 : 1; }
+          renderStats();
+        } }, t(key), h("span", { class: "pm-sortmark", "aria-hidden": "true" })));
+      statsHeads.push([id, th]);
+      return th;
+    }))), statsBody);
+    makeResizable(statsTable, "stats");
+
+    const th = (label, hint, cls) => h("th", Object.assign({ scope: "col" }, hint ? { title: hint } : {}, cls ? { class: cls } : {}), hint ? h("span", {}, label) : label);
+    const heldHint = "\n" + t("post_map_held_hint");
+    const table1 = h("table", { class: "pm-grid" },
+      h("thead", {}, h("tr", {}, th(t("post_map_col_profile"), null, "w-prof"),
+        ...PLATS.map((p) => th(SITE_LONG[p], t("post_map_col_channels_hint"), "w-plat")),
+        th(t("post_map_per_day"), t("post_map_per_day_hint") + heldHint, "w-num"),
+        th(t("post_map_hours"), t("post_map_hours_hint") + heldHint, "w-hours"),
+        th(t("post_map_caption_lang"), t("post_map_caption_lang_hint") + heldHint, "w-lang"))),
+      ...sources);
+    const table2 = h("table", { class: "pm-grid proxy" },
+      h("thead", {}, h("tr", {}, th(t("post_map_col_profile"), null, "w-prof"), th(t("post_map_col_proxy")),
+        ...POST_SITES.map((site) => h("th", { scope: "col", class: "pm-c", title: t("post_direct_hint") }, h("span", {}, t("post_direct_" + site)), h("small", {}, t("post_map_direct")))),
+        th(t("post_map_col_note")))),
+      h("tbody", {}, ...proxyRows));
+    makeResizable(table1, "channels");
+    makeResizable(table2, "proxy");
+
+    // Tab 4: auto-approve rules by topic / tag, saved with the table
+    const rulesBody = h("tbody");
+    const rulesEmpty = h("p", { class: "hint" }, t("post_map_auto_none"));
+    const renderRules = () => {
+      rulesBody.replaceChildren(...ruleRows.map((r) => r.tr));
+      rulesEmpty.hidden = ruleRows.length > 0;
+    };
+    const addRuleRow = (rule) => {
+      const name = rule.label || (rule.match || [])[0] || t("post_map_auto_col_id");
+      const r = { id: rule.id || "" };
+      r.idCell = h("span", { class: "data" }, r.id || "—");
+      r.label = h("input", { autocomplete: "off", "aria-label": t("post_map_auto_col_label") + ": " + name });
+      r.label.value = rule.label || "";
+      r.profile = h("select", { "aria-label": t("post_map_auto_col_profile") + ": " + name },
+        h("option", { value: "*", selected: (rule.profile || "*") === "*" }, t("post_map_auto_all")),
+        ...rowNames.map((n) => h("option", { value: n, selected: rule.profile === n }, n)));
+      r.match = h("textarea", { rows: 2, placeholder: "long-tam*, #tag", "aria-label": t("post_map_auto_col_match") + ": " + name });
+      r.match.value = (rule.match || []).join(", ");
+      r.exclude = h("input", { autocomplete: "off", placeholder: "*-review", "aria-label": t("post_map_auto_col_exclude") + ": " + name });
+      r.exclude.value = (rule.exclude || []).join(", ");
+      r.min = h("input", { type: "number", min: 0, max: 10, step: 0.5, class: "data", "aria-label": t("post_map_auto_col_min") + ": " + name });
+      r.min.value = rule.min ?? 8;
+      r.on = h("input", { type: "checkbox", "aria-label": t("post_map_auto_col_on") + ": " + name });
+      r.on.checked = rule.on !== false;
+      r.tr = h("tr", {}, td(r.idCell), td(r.label), td(r.profile), td(r.match), td(r.exclude), td(r.min),
+        h("td", { class: "pm-c" }, r.on),
+        td(h("button", { type: "button", class: "pm-x", title: t("post_map_auto_remove"), "aria-label": t("post_map_auto_remove") + ": " + name,
+          onclick: () => { ruleRows.splice(ruleRows.indexOf(r), 1); renderRules(); } }, "×")));
+      ruleRows.push(r);
+    };
+    (cfg.auto_rules || []).forEach(addRuleRow);
+    renderRules();
+    const table4 = h("table", { class: "pm-grid rules" },
+      h("thead", {}, h("tr", {}, th(t("post_map_auto_col_id"), null, "w-num"), th(t("post_map_auto_col_label")),
+        th(t("post_map_auto_col_profile"), null, "w-lang"), th(t("post_map_auto_col_match"), t("post_map_auto_col_match_hint")),
+        th(t("post_map_auto_col_exclude"), t("post_map_auto_col_exclude_hint")),
+        th(t("post_map_auto_col_min"), t("post_map_auto_col_min_hint"), "w-num"), h("th", { scope: "col", class: "pm-c" }, t("post_map_auto_col_on")),
+        h("th", { scope: "col", "aria-label": t("post_map_auto_remove") }))),
+      rulesBody);
+    makeResizable(table4, "rules");
+    const knownTopics = [...new Set(Object.values(labels))].sort((a, b) => a.localeCompare(b));
+
+    // Tabs
+    const panels = [
+      h("div", { class: "pm-panel", role: "tabpanel", id: "pm-panel-0", "aria-labelledby": "pm-tab-0" },
+        h("p", { class: "pm-intro" }, t("post_map_tab_channels_hint")),
+        h("details", { class: "pm-explain" }, h("summary", {}, t("post_map_explain_title")), h("p", {}, t("post_map_explain"))),
+        h("div", { class: "pm-wrap" }, table1)),
+      h("div", { class: "pm-panel", role: "tabpanel", id: "pm-panel-1", "aria-labelledby": "pm-tab-1", hidden: true },
+        h("p", { class: "pm-intro" }, t("post_map_tab_proxy_hint")),
+        h("div", { class: "pm-wrap" }, table2)),
+      h("div", { class: "pm-panel", role: "tabpanel", id: "pm-panel-2", "aria-labelledby": "pm-tab-2", hidden: true },
+        h("p", { class: "pm-intro" }, t("post_map_tab_stats_hint")),
+        h("div", { class: "pm-wrap" }, statsTable)),
+      h("div", { class: "pm-panel", role: "tabpanel", id: "pm-panel-3", "aria-labelledby": "pm-tab-3", hidden: true },
+        h("p", { class: "pm-intro" }, t("post_map_tab_auto_hint")),
+        h("div", { class: "pm-wrap" }, table4),
+        rulesEmpty,
+        h("button", { type: "button", class: "btn btn-line", onclick: () => {
+          addRuleRow({ profile: "*", min: 8, on: true }); renderRules();
+          ruleRows[ruleRows.length - 1].match.focus();
+        } }, "+ " + t("post_map_auto_add")),
+        knownTopics.length ? h("p", { class: "hint" }, t("post_map_auto_known", { topics: knownTopics.slice(0, 30).join(", ") })) : null),
+    ];
+    const tabs = [t("post_map_tab_channels"), t("post_map_tab_proxy"), t("post_map_tab_stats"), t("post_map_tab_auto")].map((label, i) => h("button", { type: "button", role: "tab", id: "pm-tab-" + i,
+      "aria-controls": "pm-panel-" + i, "aria-selected": i === 0 ? "true" : "false", tabindex: i === 0 ? "0" : "-1", onclick: () => pick(i) }, label));
+    const pick = (i, focus) => {
+      tabs.forEach((b, j) => { b.setAttribute("aria-selected", String(i === j)); b.tabIndex = i === j ? 0 : -1; panels[j].hidden = i !== j; });
+      if (focus) tabs[i].focus();
+    };
+    const tablist = h("div", { class: "pm-tabs", role: "tablist", "aria-label": t("post_map_tabs"), onkeydown: (e) => {
+      const i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      pick((to + tabs.length) % tabs.length, true);
+    } }, ...tabs);
+
+    // Toolbar: filter by name (all tabs), show only profiles that auto-post / post somewhere (tabs 1 and 2)
+    const anyTicked = sources.some((b) => b.dataset.ticked);
     const search = h("input", { type: "search", placeholder: t("post_map_filter"), autocomplete: "off", "aria-label": t("post_map_filter") });
     const onlyBox = h("input", { type: "checkbox" }); onlyBox.checked = anyTicked;
     const count = h("span", { class: "hint", style: "margin:0" });
     const apply = () => {
       const q = search.value.trim().toLowerCase();
       let shown = 0;
-      cards.forEach((c) => { const ok = (!q || c.dataset.name.includes(q)) && (!onlyBox.checked || c.dataset.ticked); c.style.display = ok ? "" : "none"; if (ok) shown++; });
-      count.textContent = t("post_map_count", { shown, total: cards.length });
+      sources.forEach((b, i) => {
+        const ok = (!q || b.dataset.name.includes(q)) && (!onlyBox.checked || b.dataset.ticked);
+        b.style.display = ok ? "" : "none"; proxyRows[i].style.display = ok ? "" : "none";
+        if (ok) shown++;
+      });
+      count.textContent = t("post_map_count", { shown, total: sources.length });
+      renderStats();
     };
-    search.oninput = apply; onlyBox.onchange = apply; apply();
+    search.oninput = apply; onlyBox.onchange = apply;
     const toolbar = h("div", { class: "pm-toolbar" }, search,
-      h("label", { class: "check", style: "margin:0" }, onlyBox, h("span", {}, t("post_map_only_ticked"))), count);
+      h("label", { class: "check" }, onlyBox, h("span", {}, t("post_map_only_ticked"))), count);
+    rowNames.forEach(renderOff);
+    renderAll();
+    apply();
+    baseline = JSON.stringify(collectTable());
+
+    // Enlarge (fills the window) and full screen (only this dialog goes full screen; dialogs and toasts
+    // opened meanwhile are drawn inside it, see modal() and toast())
+    const zoomBtn = h("button", { type: "button", class: "btn btn-line pm-hbtn" });
+    const fsBtn = h("button", { type: "button", class: "btn btn-line pm-hbtn" });
+    let zoomed = false;
+    const paintSize = () => {
+      const box = zoomBtn.closest(".modal");
+      const fs = !!box && document.fullscreenElement === box;
+      if (box) box.classList.toggle("pm-zoom", zoomed || fs);
+      const zl = t(zoomed ? "post_map_unzoom" : "post_map_zoom"), fl = t(fs ? "post_map_exit_fullscreen" : "post_map_fullscreen");
+      zoomBtn.replaceChildren(icon(zoomed ? "min" : "max", true), h("span", {}, zl));
+      zoomBtn.title = zl; zoomBtn.setAttribute("aria-label", zl); zoomBtn.setAttribute("aria-pressed", String(zoomed)); zoomBtn.disabled = fs;
+      fsBtn.replaceChildren(icon(fs ? "min" : "monitor", true), h("span", {}, fl));
+      fsBtn.title = fl; fsBtn.setAttribute("aria-label", fl); fsBtn.setAttribute("aria-pressed", String(fs));
+    };
+    zoomBtn.onclick = () => { zoomed = !zoomed; paintSize(); };
+    fsBtn.onclick = () => {
+      const box = zoomBtn.closest(".modal");
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else if (box) box.requestFullscreen().catch((err) => toast(err.message, true));
+    };
+    fsBtn.hidden = !document.fullscreenEnabled;
+    const onFs = () => { if (!form.isConnected) document.removeEventListener("fullscreenchange", onFs); else paintSize(); };
+    document.addEventListener("fullscreenchange", onFs);
+    leave = () => {
+      document.removeEventListener("fullscreenchange", onFs);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      close();
+    };
+    const head = modalHead(t("post_map_title"), t("post_map_sub", { path: cfg.file }), () => leave());
+    head.querySelector(".head-btns").prepend(zoomBtn, fsBtn);
+    paintSize();
+    requestAnimationFrame(paintSize);
 
     const msg = h("div", { class: "msg", role: "status" });
     const save = h("button", { class: "btn btn-act", type: "submit" }, t("settings_save"));
@@ -1851,20 +2652,25 @@ async function openPostMap() {
       onsubmit: async (e) => {
         e.preventDefault();
         msg.className = "msg"; msg.textContent = "";
-        const profiles = Object.fromEntries(Object.entries(rows).map(([n, r]) => [n, { fanpages: splitIds(r.pages.value), tiktok: handle(r.tiktok.value), youtube: ytHandle(r.youtube.value),
-          max_per_day: Number(r.perDay.value) || 0, hours: r.hours.value.trim(), caption_lang: r.capLang.value }]));
         save.disabled = true;
-        try { await api("PUT", "/settings/post-map", { profiles }); close(); toast(t("post_map_saved")); }
+        try {
+          await api("PUT", "/settings/post-map/table", collectTable());
+          for (const n of rowNames) {
+            const x = R[n];
+            const now = x.directBoxes.filter(([, box]) => box.checked).map(([site]) => site);
+            if (now.join(",") !== x.directWas) { await api("PATCH", "/profiles/" + encodeURIComponent(n), { post_direct: now }); x.directWas = now.join(","); }
+          }
+          leave(); toast(t("post_map_saved"));
+        }
         catch (err) { msg.className = "msg err"; msg.textContent = err.message; save.disabled = false; }
       },
     },
-      h("div", { class: "modal-body" },
-        h("details", { class: "pm-explain" }, h("summary", {}, t("post_map_explain_title")), h("p", { class: "explain" }, t("post_map_explain"))),
-        cards.length ? toolbar : null,
-        cards.length ? cards : h("div", { class: "hint" }, t("post_map_none")), msg),
-      h("div", { class: "modal-foot" }, h("button", { type: "button", class: "btn btn-line", onclick: close }, t("cancel")), save));
-    return h("div", {}, modalHead(t("post_map_title"), t("post_map_sub", { path: cfg.file }), close), form);
-  }, { wide: true });
+      h("div", { class: "modal-body pm-body" },
+        sources.length ? [toolbar, tablist, ...panels] : h("div", { class: "hint" }, t("post_map_none")), msg),
+      h("div", { class: "modal-foot" }, h("button", { type: "button", class: "btn btn-line", onclick: () => leave() }, t("cancel")), save));
+    return h("div", { class: "pm-modal" }, head, form);
+  }, { wide: true, max: true, onDismiss: () => leave() });
+  return closeModal;
 }
 async function loadPostMap() {
   try { const cfg = await api("GET", "/settings/post-map"); $("post-map-btn").classList.toggle("hidden", !cfg.installed); }
@@ -2085,7 +2891,8 @@ document.querySelectorAll("[data-lang]").forEach((b) => { b.onclick = () => { la
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     if (!$("viewer").classList.contains("hidden")) { closeViewer(); return; }
-    const topBg = $("modal-root").lastElementChild;
+    const bgs = document.querySelectorAll(".modal-bg");  // the newest dialog may sit inside a full-screen one
+    const topBg = bgs[bgs.length - 1];
     if (topBg) topBg.dismiss();
   }
   if (e.key === "/" && document.activeElement.tagName !== "INPUT" && document.activeElement.tagName !== "TEXTAREA" && !$("app").classList.contains("hidden")) { e.preventDefault(); $("search").focus(); }

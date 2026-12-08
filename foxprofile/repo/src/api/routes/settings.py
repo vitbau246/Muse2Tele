@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 
 from ...core import muse_team, post_map, settings, upload_dirs, video_save
 from ...interfaces import IProfileManager
@@ -14,8 +14,11 @@ from ..schemas.settings import (
     MuseTeamReset,
     MuseTeamResponse,
     MuseTeamUpdate,
+    PostMapRebrand,
     PostMapResponse,
+    PostMapTable,
     PostMapUpdate,
+    PostMapWipe,
     SettingsResponse,
     SettingsUpdate,
     UploadDirsResponse,
@@ -122,7 +125,7 @@ def update_muse_team(
     long-term context (setup). reset_data wipes the Muse data of the chief and the team once.
     Applies at once."""
     names = [p.name for p in pm.list_profiles()]
-    if body.mode == "chief" and body.chief not in names:
+    if body.mode in muse_team.LED_MODES and body.chief not in names:
         raise HTTPException(status_code=400, detail=f"Profile not found: {body.chief}")
     try:
         params = body.model_dump(
@@ -147,6 +150,7 @@ def update_muse_team(
             name=body.name,
             skill_id=body.skill,
             features=body.features,
+            skill_zip=body.skill_zip,
             **extra,
         )
     except muse_team.MuseTeamError as e:
@@ -214,6 +218,19 @@ def detach_muse_team_member(
     return _team(pm, cfg.id)
 
 
+@router.post("/muse-team/skill-zip", response_model=dict)
+async def upload_skill_zip(
+    request: Request, name: Annotated[str, Query(max_length=200, description="File name")] = "skill.zip"
+) -> dict:
+    """Store the skill .zip of PM mode (raw .zip bytes in the body). Returns {"name", "sha", "size"}:
+    pass it as skill_zip when saving the team."""
+    data = await request.body()
+    try:
+        return muse_team.store_skill_zip(data, name)
+    except muse_team.MuseTeamError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
 @router.get("/muse-team/skills", response_model=list[dict])
 def list_skills() -> list[dict]:
     """Skill packs: built-in ones and the ones installed in muse_telebot/skills/."""
@@ -247,15 +264,40 @@ def _post_map(pm: IProfileManager) -> PostMapResponse:
             "auto_post_fanpage": p.auto_post_fanpage,
             "auto_post_tiktok": p.auto_post_tiktok,
             "auto_post_youtube": p.auto_post_youtube,
+            "auto_post_proxy": p.auto_post_proxy,
+            "post_direct": list(p.post_direct),
+            "has_proxy": bool(p.proxy),
             "known_pages": post_map.known_pages(p.name),
             "known_tiktok": post_map.known_tiktok(p.name),
             "known_youtube": post_map.known_youtube(p.name),
             "check": post_map.check_result(p.name),
+            "wipe": post_map.wipe_result(p.name),
         }
         for p in pm.list_profiles()
     ]
+    sources = {r["name"] for r in rows} | set(cfg.routes)
+    dest = {
+        src: {
+            platform: [{"key": key, "holder": holder} for key, holder in items]
+            for platform, items in post_map.destinations(cfg.profiles, cfg.routes, src).items()
+        }
+        for src in sorted(sources)
+    }
     return PostMapResponse(
-        file=cfg.file, installed=cfg.installed, profiles=cfg.profiles, rows=rows, langs=muse_team.LANGS
+        file=cfg.file,
+        installed=cfg.installed,
+        profiles=cfg.profiles,
+        rows=rows,
+        langs=post_map.LANGS,
+        routes=cfg.routes,
+        destinations=dest,
+        rebrands=post_map.rebrands(),
+        channel_topics=cfg.tags.channels,
+        topic_labels=cfg.tags.labels,
+        topics_off=cfg.tags.off,
+        auto_rules=cfg.auto_rules,
+        stats=post_map.channel_stats([r["name"] for r in rows]),
+        inventory=post_map.inventory([r["name"] for r in rows], cfg.profiles),
     )
 
 
@@ -276,7 +318,34 @@ def update_post_map(
     if unknown:
         raise HTTPException(status_code=400, detail=f"Profile not found: {unknown[0]}")
     try:
-        post_map.save(body.profiles)
+        post_map.save(body.profiles, body.routes)
+    except post_map.PostMapError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return _post_map(pm)
+
+
+@router.put("/post-map/table", response_model=PostMapResponse)
+def update_post_map_table(
+    body: PostMapTable, pm: IProfileManager = Depends(get_profile_manager)
+) -> PostMapResponse:
+    """Save the posting table: per source profile, the channels its videos go to, picked from every channel any
+    profile's account manages (the profile whose browser posts there holds it automatically), the posts a day /
+    hours / caption language of the channels each profile holds, topic changes per channel (a tag may be a pattern
+    such as "long-tam*" or "*" to cover more topics) and the auto-approve rules by topic / tag."""
+    names = [p.name for p in pm.list_profiles()]
+    unknown = [n for n in [*body.settings, *body.routes] if n not in names]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Profile not found: {unknown[0]}")
+    try:
+        post_map.save_table(
+            names,
+            body.settings,
+            body.routes,
+            body.tags_removed,
+            body.tags_added,
+            body.off_removed,
+            body.auto_rules,
+        )
     except post_map.PostMapError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return _post_map(pm)
@@ -290,6 +359,33 @@ def check_post_map(name: str, pm: IProfileManager = Depends(get_profile_manager)
         raise HTTPException(status_code=404, detail=f"Profile not found: {name}")
     try:
         post_map.start_check(name)
+    except post_map.PostMapError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return _post_map(pm)
+
+
+@router.post("/post-map/wipe/{name}", response_model=PostMapResponse)
+def wipe_post_map(
+    name: str, body: PostMapWipe, pm: IProfileManager = Depends(get_profile_manager)
+) -> PostMapResponse:
+    """Delete EVERY post on the profile's mapped Facebook Page, YouTube channel and/or TikTok account,
+    in the background (cannot be undone). Poll GET /post-map: rows[].wipe.running."""
+    if name not in {p.name for p in pm.list_profiles()}:
+        raise HTTPException(status_code=404, detail=f"Profile not found: {name}")
+    try:
+        post_map.start_wipe(name, body.platforms, body.keep_today)
+    except post_map.PostMapError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    return _post_map(pm)
+
+
+@router.post("/post-map/rebrand", response_model=PostMapResponse)
+def rebrand_post_map(body: PostMapRebrand, pm: IProfileManager = Depends(get_profile_manager)) -> PostMapResponse:
+    """Rebrand ONE channel: muse_telebot deletes every post on it, asks the Muse of the profile holding it for a new
+    brand kit (name, handle, pictures, bio) and applies it to that channel only. Cannot be undone.
+    Poll GET /post-map: rebrands["<platform>:<key>"].status."""
+    try:
+        post_map.start_rebrand(body.platform, body.key, body.note, body.keep_name, body.topic, body.holder)
     except post_map.PostMapError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     return _post_map(pm)

@@ -3,7 +3,11 @@
 pyTelegramBotAPI
 requests
 python-dotenv
+# ban tiep khach (muse_telebot/khach.py): kiem duyet / tra loi khach bang OpenAI
+openai
 # video mau (muse_telebot/video_sample.py): tai video tu link, cat khung hinh thanh anh ghep
 yt-dlp
+# tai ho Muse (muse_telebot/media_fetch.py): anh Instagram / X / Threads / Pinterest (khong co thi dung yt-dlp)
+gallery-dl
 Pillow
 imageio-ffmpeg

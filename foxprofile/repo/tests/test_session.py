@@ -85,6 +85,16 @@ def test_restore_survives_a_failing_tab():
     assert [p.url for p in ctx.pages] == ["about:blank", "https://ok.test/"]
 
 
+def test_closing_a_tab_saves_at_once(tmp_path):
+    ctx = FakeContext()
+    ctx.pages[0].url = "https://a.test/"
+    ctx.pages.append(FakePage("https://work.test/"))
+    session.save(str(tmp_path), [p.url for p in ctx.pages])
+    ctx.pages[1].closed = True  # a script closes its work tab, then stops the profile at once
+    runner.save_after_close(ctx, str(tmp_path))
+    assert session.load(str(tmp_path)) == ["https://a.test/"]
+
+
 def test_snapshot_saves_changes_and_keeps_tabs_when_window_closes(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "TAB_SNAPSHOT_SECONDS", 0.01)
     ctx = FakeContext()

@@ -9,8 +9,8 @@ Quan ly tai khoan TikTok dang nhap o 1 profile FoxProfile (dung cho lenh /rebran
          [--name "Ten"] [--bio "Tieu su"] [--avatar anh.png] [--username moi1,moi2] [--dry-run]
 
 --delete-all BAT BUOC --expect-account: chi xoa khi tai khoan dang nhap dung la tai khoan nay (tranh xoa nham kenh).
-Xoa tung video: TikTok Studio > Bai dang (nut ... cua dong > Xoa > xac nhan); khong duoc thi mo trang video
-(/@user/video/<id>, nut ... > Xoa). Xoa xong 1 video thi liet ke lai de chac video do da mat.
+Xoa tung video (moi nhat truoc): TikTok Studio > Bai dang, cuon toi dong cua video (bang chi giu ~7 dong trong DOM),
+nut ... cua dong > Delete > xac nhan. Xoa xong het thi liet ke lai de chac cac video da mat.
 Sua ho so: trang /@user > "Sua ho so" (data-e2e edit-profile-*): anh dai dien, Ten (TikTok chi cho doi 7 ngay/lan),
 Tieu su (<= 80 ky tu), Username (30 ngay/lan, doi ca link kenh). In TIKTOK_ACCOUNT=<username sau khi sua>.
 
@@ -92,18 +92,35 @@ def studio_ids(fb) -> list[str] | None:
     dismiss_popups(fb)
     if state["empty"]:
         return []
-    # cuon het bang de tai them dong
-    last = -1
-    for _ in range(30):
-        ids = eval_retry(fb, f"() => ({IDS_JS})({json.dumps(VIDEO_ID_RE)})")
-        if len(ids) == last:
-            break
-        last = len(ids)
-        eval_retry(fb, "() => { for (const e of document.querySelectorAll('*')) if (e.scrollHeight > e.clientHeight + 50"
-                       " && /auto|scroll/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight;"
-                       " window.scrollTo(0, document.body.scrollHeight); }")
-        time.sleep(2)
-    return ids
+    return studio_scan(fb)
+
+
+# Cuon xuong 250px moi vung cuon duoc (cac vung long nhau cung cuon nen buoc nho, dong ~100px); true neu con cuon
+SCROLL_STEP_JS = """() => { let moved = false;
+  for (const e of document.querySelectorAll('*')) if (e.scrollHeight > e.clientHeight + 50
+      && /auto|scroll/.test(getComputedStyle(e).overflowY)) {
+    const before = e.scrollTop; e.scrollTop += 250; moved = moved || e.scrollTop > before; }
+  const y = window.scrollY; window.scrollBy(0, 250);
+  return moved || window.scrollY > y; }"""
+
+
+def studio_scan(fb) -> list[str]:
+    """Cuon dan bang Bai dang tu tren xuong, gom id. Bang chi giu ~7 dong dang hien trong DOM (danh sach ao, kiem tra
+    2026-11-16 tren Muse10, 51 video): phai gom qua tung buoc cuon, cuon thang xuong day chi con 7 dong cuoi.
+    Dong "No description" khong co link nen khong co id o day: list_posts gop them id tu trang ho so."""
+    seen, still = [], 0
+    for _ in range(200):
+        for i in eval_retry(fb, f"() => ({IDS_JS})({json.dumps(VIDEO_ID_RE)})") or []:
+            if i not in seen:
+                seen.append(i)
+        if not eval_retry(fb, f"() => ({SCROLL_STEP_JS})()"):
+            still += 1  # het cuon (hoac dang tai them dong): cho 1 nhip roi thu lai
+            if still >= 3:
+                break
+        else:
+            still = 0
+        time.sleep(1.5)
+    return seen
 
 
 def profile_ids(fb, user: str) -> list[str]:
@@ -142,20 +159,22 @@ MENU_ITEM_JS = """(words) => { const vis = e => { const r = e.getBoundingClientR
   const e = els[els.length - 1]; if (!e) return null; const r = e.getBoundingClientRect();
   return [r.x + r.width / 2, r.y + r.height / 2]; }"""
 
-# Nut "..." (them tuy chon) trong dong co video id, hoac tren trang video
-MORE_BTNS_JS = """(id) => { const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  let scope = document;
-  if (id) { const a = [...document.querySelectorAll('a[href]')].find(a => a.getAttribute('href').includes(id));
-    if (!a) return [];
-    let row = a; for (let i = 0; i < 12 && row.parentElement; i++) { row = row.parentElement;
-      if (row.querySelectorAll('button,[role=button]').length >= 2 && row.getBoundingClientRect().width > 600) break; }
-    row.scrollIntoView({block: 'center'}); scope = row; }
-  const re = /more|thêm|tùy chọn|tuỳ chọn|options|setting|ellipsis/i;
-  const btns = [...scope.querySelectorAll('button,[role=button],[data-e2e]')].filter(vis).filter(b =>
-    re.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-e2e') || '') + ' ' + (b.getAttribute('data-tt') || ''))
-    || /^(\\.\\.\\.|…|⋯)$/.test((b.innerText || '').trim()));
-  const cand = btns.length ? btns : (id ? [...scope.querySelectorAll('button,[role=button]')].filter(vis).slice(-1) : []);
-  return cand.slice(0, 4).map(b => { const r = b.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }); }"""
+POSTS_COUNT_RE = re.compile(r"(?:Posts|Bài đăng|Bài viết)[ 	]+(\d+)")
+EMPTY_RE = re.compile(r"No posts yet|Chưa có bài đăng|Chưa có bài viết")
+
+# Nut '...' (cot Actions, nut cuoi cua dong) cua dong video dau tien trong bang Bai dang. Dong video = dong co anh bia
+# (data-tt VideoCover_*); khong tim theo id vi dong "No description" khong co link nao (kiem tra 2026-11-16, Muse10).
+# Nut '...' cua dong thu `skip` (0 = dong dau). Dong dang duoc xet duyet bi khoa (nut mo, menu khong co Xoa; Muse8
+# 2026-11-17 "Ta ten Truong Sinh") -> vong xoa bo qua dong do, xoa dong sau.
+FIRST_ROW_MORE_JS = """(skip) => { const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const cover = [...document.querySelectorAll('[data-tt*=VideoCover]')].filter(vis)[skip || 0];
+  if (!cover) return null;
+  let row = cover; for (let i = 0; i < 12 && row.parentElement; i++) { row = row.parentElement;
+    if (row.querySelectorAll('button,[role=button]').length >= 2 && row.getBoundingClientRect().width > 600) break; }
+  row.scrollIntoView({block: 'center'});
+  const b = [...row.querySelectorAll('button,[role=button]')].filter(vis).slice(-1)[0];
+  if (!b) return null; const r = b.getBoundingClientRect();
+  return {pt: [r.x + r.width / 2, r.y + r.height / 2], text: (row.innerText || '').replace(/\\s+/g, ' ').slice(0, 80)}; }"""
 
 
 def click_delete_menu(fb, points) -> bool:
@@ -178,22 +197,31 @@ def click_delete_menu(fb, points) -> bool:
     return False
 
 
-def delete_one(fb, user: str, vid: str) -> None:
+def studio_open(fb) -> int | None:
+    """Mo TikTok Studio > Bai dang, cho bang tai xong; tra so bai dang (dong "Posts N"), None neu khong doc duoc."""
     fb.navigate(STUDIO_CONTENT, wait_until="load")
-    wait_for(lambda: vid in (eval_retry(fb, f"() => ({IDS_JS})({json.dumps(VIDEO_ID_RE)})") or []), 30, 2)
+    state = {}
+
+    # "Posts 0" hien thoang qua luc bang dang tai lai (43 -> 0 khi con 42 video, Muse10 2026-11-16): chi tin so 0
+    # khi co chu "No posts yet" va khong con dong video nao.
+    def ready():
+        text = fb.text_of("body", 6000) or ""
+        m = POSTS_COUNT_RE.search(text)
+        state["n"] = int(m.group(1)) if m else None
+        row = eval_retry(fb, f"() => ({FIRST_ROW_MORE_JS})(0)")
+        if state["n"] == 0:
+            return bool(EMPTY_RE.search(text)) and not row
+        return bool(state["n"] and row)
+    loaded = wait_for(ready, 40, 2)
     dismiss_popups(fb)
-    done = click_delete_menu(fb, eval_retry(fb, f"() => ({MORE_BTNS_JS})({json.dumps(vid)})") or [])
-    if not done:
-        log(f"  {vid}: Studio khong co muc Xoa -> thu tren trang video")
-        fb.navigate(f"https://www.tiktok.com/@{user}/video/{vid}", wait_until="load")
-        time.sleep(6)
-        done = click_delete_menu(fb, eval_retry(fb, f"() => ({MORE_BTNS_JS})('')") or [])
-    if not done:
-        shot(fb, f"delete_{vid}")
-        raise RuntimeError(f"khong tim thay nut Xoa cho video {vid}")
+    return state.get("n") if loaded else None
 
 
 def delete_all(fb, user: str, dry_run: bool, limit: int) -> int:
+    """Xoa lan luot dong DAU TIEN cua bang Bai dang trong TikTok Studio (tai khoan da kiem bang --expect-account),
+    moi lan kiem so "Posts N" giam. Chi xoa trong Studio: menu '...' tren trang video (/@user/video/<id>) KHONG co Xoa
+    (chi Speed, Captions, Not interested, Report), con bo do nut "more" o do trung ca link hashtag ("Watch more videos
+    of the fyp category") -- ban cu bam nham sang trang #fyp, 0/51 video (Muse10, 2026-11-16)."""
     ids = list_posts(fb, user)
     print(f"TIKTOK_POSTS={json.dumps(ids)}", flush=True)
     log(f"@{user}: {len(ids)} video")
@@ -201,18 +229,35 @@ def delete_all(fb, user: str, dry_run: bool, limit: int) -> int:
         return 0
     if len(ids) > limit:
         raise RuntimeError(f"{len(ids)} video > gioi han --max {limit}: khong xoa (tang --max neu dung)")
-    deleted, failed = 0, []
-    for vid in ids:
-        try:
-            delete_one(fb, user, vid)
-        except (RuntimeError, FoxError) as e:
-            log(f"  {vid}: LOI {e}")
-            failed.append(vid)
-            if len(failed) >= 3 and not deleted:
-                break  # giao dien khac du kien: dung, khong bam lung tung
-            continue
-        deleted += 1
-        log(f"  da xoa {vid} ({deleted}/{len(ids)})")
+    n = studio_open(fb)
+    if n is None:
+        raise RuntimeError("khong doc duoc so bai dang (dong 'Posts N') trong TikTok Studio")
+    deleted, fails, skip = 0, 0, 0
+    for _ in range(n + 10):
+        if not n or skip >= n:
+            break
+        row = eval_retry(fb, f"() => ({FIRST_ROW_MORE_JS})({skip})")
+        ok = bool(row) and click_delete_menu(fb, [row["pt"]])
+        after = n
+        for _ in range(4):  # so bai doi khi cap nhat tre vai giay; giam hon 1 sau 1 lan xoa = doc nham, doc lai
+            after = studio_open(fb)
+            if not ok or (after is not None and after == n - 1):
+                break
+            time.sleep(3)
+        if ok and after is not None and after == n - 1:
+            deleted += 1
+            fails = 0
+            log(f"  da xoa '{row['text']}' (con {after})")
+        else:
+            fails += 1
+            why = "khong thay nut '...' cua dong dau" if not row else "menu khong co Delete" if not ok else f"so bai {n} -> {after}"
+            log(f"  LOI xoa dong {skip + 1}: {why}")
+            shot(fb, f"delete_fail{fails}")
+            if fails >= 3:
+                break  # 3 dong lien tiep khong xoa duoc: giao dien khac du kien, dung, khong bam lung tung
+            if row and not ok:
+                skip += 1  # dong bi khoa (dang xet duyet): bo qua, xoa dong sau
+        n = after if after is not None else n
     left = [i for i in list_posts(fb, user) if i in ids]
     print(f"TIKTOK_DELETED={deleted} TIKTOK_LEFT={json.dumps(left)}", flush=True)
     if left:
@@ -263,6 +308,17 @@ def edit_profile(fb, user: str, name: str, bio: str, avatar: Path | None, userna
         fb.click_at(*apply)
         time.sleep(3)
     wanted = [u for u in usernames if u and u.lower() != user.lower()]
+    user_sel = E2E.format("edit-profile-username-input") + " input, " + E2E.format("edit-profile-username") + " input"
+    if wanted and not eval_retry(fb, "() => !!document.querySelector(%s)" % json.dumps(user_sel)):
+        # Vua doi username trong 30 ngay: o username thanh chu thuong "You can change it again after <ngay>"
+        # (Muse4 2026-11-17: script dung o day, khong doi duoc ca ten / tieu su)
+        popup = eval_retry(fb, "() => { const p = document.querySelector(\"[data-e2e='edit-profile-popup']\");"
+                               " return p ? p.innerText : ''; }") or ""
+        when = re.search(r"(?:again after|sau ngày)\s+([^.\n]+)", popup, re.I)
+        log(f"TikTok: username dang khoa (doi 30 ngay/lan{', mo lai sau ' + when.group(1).strip() if when else ''})"
+            f" -> giu @{user}")
+        print(f"TIKTOK_USERNAME_LOCKED={when.group(1).strip() if when else ''}", flush=True)
+        wanted = []
     for i, username in enumerate(wanted):
         set_field(fb, E2E.format("edit-profile-username-input") + " input, " + E2E.format("edit-profile-username")
                   + " input", username)

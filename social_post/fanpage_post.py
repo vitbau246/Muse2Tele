@@ -48,16 +48,20 @@ START_URL = "https://business.facebook.com/latest/?"
 # Nhan ca tieng Viet lan tieng Anh
 # Selector theo chu (khong dung role=button: .first khop nham phan tu khac -> click timeout 15s, khong mo duoc o chon file)
 ADD_MEDIA_SEL = r"text=/Thêm ảnh\/video|Add photo\/video/i >> visible=true"
-POSTED_RE = r"Đã đăng bài viết|Bạn đã đăng được|you.?ve posted|has been (posted|published)"
+POSTED_RE = (r"Đã đăng bài viết|Bạn đã đăng được|Đã chia sẻ thước phim|you.?ve posted|has been (posted|published|shared)"
+             r"|your (post|reel|video) (is|is being|was|has been) (posted|published|shared)|reel (was )?shared")
 SCHEDULED_RE = r"đã được lên lịch|đã lên lịch|lên lịch thành công|has been scheduled|scheduled"
 # Giao dien moi (10/2026): "Dang tai file phuong tien len" + thanh tien trinh, khong co %
-UPLOADING_RE = r"(Đang tải lên|Uploading)\s*\d+\s*%|Đang tải (file )?phương tiện lên|Uploading media"
+UPLOADING_RE = r"(Đang tải lên|Uploading)[\s.…]*\d+\s*%|Đang tải (file )?phương tiện lên|Uploading media"
 MIN_LEAD_MINUTES = 25  # Facebook: hen gio phai cach luc tao tu 20 phut den 29 ngay
 CONTENTEDITABLE = "[contenteditable='true'] >> visible=true"
 COMMENT_BOX_SEL = r"role=textbox[name=/Bình luận|Viết bình luận|Comment|Write a comment/i] >> visible=true >> nth=-1"
 UPLOAD_FAIL_RE = r"Tải lên không thành công|Không thể tải lên|Tải lên thất bại|Upload failed|couldn.?t upload|failed to upload"
 INNER_TRIES = 3        # so lan tu lam lai TOAN BO buoc soan bai (load lai composer) truoc khi tinh la 1 lan loi
-FINAL_BUTTONS = ("Đăng", "Chia sẻ", "Đăng ngay")  # nut cuoi (bai thuong / thuoc phim)
+FINAL_BUTTONS = ("Đăng", "Chia sẻ", "Đăng ngay",  # nut cuoi (bai thuong / thuoc phim)
+                 "Post", "Share", "Publish", "Post now")  # Facebook giao dien tieng Anh (Muse4, 2026-11-13)
+NEXT_BUTTONS = ("Tiếp", "Next")
+POST_BUTTONS = ("Đăng", "Post", "Publish")  # nut dang bai anh
 MAX_NEXT_CLICKS = 4
 SLOW_CLICK_MS = 45000  # click/go o composer (< 60s: FoxProfile cat moi lan goi REST o 60s)
 DATE_INPUT = "input:not([type]):not([aria-label]) >> visible=true"
@@ -221,14 +225,48 @@ def switcher_names() -> list[str]:
     return names
 
 
-def list_pages() -> list[dict]:
+def mapped_page_ids(profile: str) -> list[str]:
+    """Page ID cua profile trong Bang dang bai (data/post_map.json)."""
+    try:
+        entry = json.loads((fanpage_jobs.DATA_DIR / "post_map.json").read_text(encoding="utf-8"))["profiles"][profile]
+        return [str(p["id"]) for p in entry.get("fanpages") or [] if isinstance(p, dict) and p.get("id")]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def pages_in_scope_of(asset_id: str) -> list[dict]:
+    """Mo thang Trang asset_id trong Business Suite roi doc danh sach Trang cua portfolio chua no. HTML Business Suite
+    chi liet ke Trang cua portfolio (business_id) dang chon: tai khoan quan ly Trang o nhieu portfolio thi lan quet
+    mac dinh bo sot (2026-11-16 Muse10: LinkLink o portfolio khac -> bao nham 'khong quan ly', chan dang bai).
+    Id sai thi URL van giu asset_id, nen chi tin danh sach trong HTML."""
+    fb.navigate(f"https://business.facebook.com/latest/home?asset_id={asset_id}", wait_until="load")
+    time.sleep(3)
+    return pages_from_html()
+
+
+def list_pages(want_ids: list[str] | tuple = ()) -> list[dict]:
     """[{name, asset_id}]. Cach nhanh: doc danh sach Trang nhung trong HTML Business Suite (ket qua
     BusinessCometUnifiedSelectorQuery nap san, chinh la du lieu bo chon Trang hien thi, khong phan trang).
-    Khong doc duoc thi moi dung cach cu: mo bo chon, bam tung Trang, doc asset_id tu URL (cham, ~10s/Trang)."""
+    Khong doc duoc thi moi dung cach cu: mo bo chon, bam tung Trang, doc asset_id tu URL (cham, ~10s/Trang).
+    want_ids (Page ID trong Bang dang bai) chua thay thi mo thang tung Trang de doc ca portfolio cua no."""
     scan_skipped.clear()
     result = pages_from_html()
     if result:
         log(f"Doc tu HTML Business Suite: {len(result)} Trang: {[p['name'] for p in result]}")
+        for pid in want_ids:
+            if pid in {p["asset_id"] for p in result}:
+                continue
+            try:
+                more = pages_in_scope_of(pid)
+            except FoxError as e:
+                log(f"Khong mo duoc Trang {pid}: {e}")
+                continue
+            have = {p["asset_id"] for p in result}
+            new = [p for p in more if p["asset_id"] not in have]
+            hit = pid in {p["asset_id"] for p in more}
+            log(f"Trang {pid} {'co' if hit else 'KHONG co'} trong portfolio cua no"
+                + (f", them {[p['name'] for p in new]}" if new else ""))
+            result += new
         return result
     names = switcher_names()
     log(f"HTML khong co danh sach Trang -> bam tung Trang trong bo chon ({len(names)}): {names}")
@@ -245,12 +283,27 @@ def list_pages() -> list[dict]:
 
 # ---------- Dang bai (Meta Business Suite composer) ----------
 
+def keep_front(last: float) -> float:
+    """Camoufox: moi tab la 1 cua so; bot keo tab Muse len (profile giu Page cung la Muse dang lam viec, vd Muse1 PM)
+    thi cua so Business Suite nam duoi bi giam nhip, ket "Dang xu ly file phuong tien" (An Nhien 2026-11-25). Trong luc
+    cho tai len / cho nut Dang: dua tab lam viec len truoc moi 15s. Tra ve moc thoi gian lan dua len."""
+    if getattr(fb, "tab", None) is None or time.time() - last < 15:
+        return last
+    try:
+        fb.tab_select(fb.tab)
+    except FoxError:
+        pass
+    return time.time()
+
+
 def wait_upload_done(timeout_s: float) -> None:
     log(f"Cho tai len xong (toi da {timeout_s:g}s)")
     script = f"() => !new RegExp({json.dumps(UPLOADING_RE)}, 'i').test(document.body.innerText)"
     fail_script = f"() => new RegExp({json.dumps(UPLOAD_FAIL_RE)}, 'i').test(document.body.innerText)"
     deadline = time.time() + timeout_s
+    fronted = 0.0
     while time.time() < deadline:
+        fronted = keep_front(fronted)
         try:
             if fb.evaluate(fail_script):
                 raise RuntimeError("Facebook bao tai len khong thanh cong")
@@ -277,14 +330,41 @@ def open_composer(asset_id: str, files: list[Path]) -> None:
     time.sleep(3)
 
 
+# O soan bai cua Business Suite la Draft.js (2026-12-04): fill() / execCommand('insertText') chi doi DOM, state cua Draft
+# VAN RONG -> Facebook dang bai KHONG co chu (moi thuoc phim AutoPost tren moi Trang hien "Thuoc phim cua ban", trinh sua
+# bai hien o Van ban trong); go phim that thi mat dau tieng Viet ("G phm tht"). Cach dung: tim component Draft trong
+# React fiber cua o soan, day EditorState moi qua onChange cua no, roi doc lai state (khong phai DOM) de kiem tra.
+# Camoufox chay script trong sandbox: thuoc tinh React (__reactFiber...) chi thay qua e.wrappedJSObject.
+DRAFT_FIND_JS = r"""const draftOf = e => { const w = e.wrappedJSObject || e;
+  const fk = Object.keys(w).find(k => k.startsWith('__reactFiber')); let f = fk ? w[fk] : null;
+  for (let d = 0; f && d < 40; d++, f = f.return) { const p = f.memoizedProps;
+    if (p && p.editorState && p.editorState.getCurrentContent) return p; }
+  return null; };
+const boxes = () => [...document.querySelectorAll("[contenteditable='true']")].filter(x => x.getBoundingClientRect().width > 0);"""
+# Chu that su se dang: [{draft: chu trong state Draft | null (o khong phai Draft), dom: chu tren man hinh}] moi o dang hien
+DRAFT_TEXTS_JS = "() => { " + DRAFT_FIND_JS + """
+  return boxes().map(e => { const p = draftOf(e);
+    return {draft: p ? p.editorState.getCurrentContent().getPlainText() : null, dom: e.innerText}; }); }"""
+# Thay TOAN BO noi dung o soan cuoi cung dang hien bang text: 'ok' | 'no-box' | 'no-draft' (o khong phai Draft)
+DRAFT_SET_JS = "(t) => { " + DRAFT_FIND_JS + """
+  const e = boxes().pop(); if (!e) return 'no-box'; const p = draftOf(e);
+  if (!p || typeof p.onChange !== 'function') return 'no-draft';
+  const es = p.editorState, CS = es.getCurrentContent().constructor, ES = es.constructor;
+  e.focus(); p.onChange(ES.moveFocusToEnd(ES.push(es, CS.createFromText(t), 'insert-characters'))); return 'ok'; }"""
+
+
+def caption_shown(text: str, boxes: list) -> bool:
+    """text co trong cac o soan khong: o Draft xet chu trong STATE (DOM co chu chua chac Draft nhan), o khac xet DOM."""
+    probe = " ".join(text.split())[:15]
+    seen = " ".join((b.get("dom") or "") if b.get("draft") is None else b["draft"] for b in boxes or [])
+    return bool(probe) and probe in " ".join(seen.split())
+
+
 def caption_ok(text: str) -> bool:
     """Noi dung bai dang con nguyen trong o soan (Facebook doi khi xoa/khong nhan chu luc tai file)."""
-    probe = " ".join(text.split())[:15]
     try:
         # Gop chu cua MOI o contenteditable dang hien (selector chi lay o dau tien co the la o khac, vd mo ta tung anh)
-        shown = eval_retry("""() => [...document.querySelectorAll("[contenteditable='true']")]
-            .filter(x => x.getBoundingClientRect().width > 0).map(x => x.innerText).join(" ")""")
-        return probe in " ".join((shown or "").split())
+        return caption_shown(text, eval_retry(DRAFT_TEXTS_JS))
     except FoxError:
         return False
 
@@ -295,15 +375,18 @@ def fill_text(text: str) -> None:
         raise TimeoutError("Khong thay o noi dung")
     for attempt in range(1, 4):
         fb.click(CONTENTEDITABLE, timeout=SLOW_CLICK_MS)
-        fb.press("Control+A")
-        fb.press("Delete")
-        if attempt < 3:
-            fb.type_into(CONTENTEDITABLE, text, timeout=SLOW_CLICK_MS)
-        else:  # cach du phong: chen thang vao o contenteditable
-            eval_retry("""() => { const e = [...document.querySelectorAll("[contenteditable='true']")]
-                .filter(x => x.getBoundingClientRect().width > 0).pop();
-                if (!e) return false; e.focus(); document.execCommand('selectAll');
-                return document.execCommand('insertText', false, %s); }""" % json.dumps(text))
+        how = eval_retry("(" + DRAFT_SET_JS + ")(%s)" % json.dumps(text))
+        if how != "ok":  # o khong phai Draft (giao dien khac): cach cu, go vao DOM
+            log(f"O noi dung khong phai Draft ({how}) -> go chu truc tiep")
+            fb.press("Control+A")
+            fb.press("Delete")
+            if attempt < 3:
+                fb.type_into(CONTENTEDITABLE, text, timeout=SLOW_CLICK_MS)
+            else:  # cach du phong: chen thang vao o contenteditable
+                eval_retry("""() => { const e = [...document.querySelectorAll("[contenteditable='true']")]
+                    .filter(x => x.getBoundingClientRect().width > 0).pop();
+                    if (!e) return false; e.focus(); document.execCommand('selectAll');
+                    return document.execCommand('insertText', false, %s); }""" % json.dumps(text))
         time.sleep(1.5)
         fb.click_at(1500, 600)  # bam ra ngoai de dong goi y hashtag (che cac nut ben duoi)
         time.sleep(0.5)
@@ -354,6 +437,9 @@ def retry_step(what: str, fn, tries: int = INNER_TRIES):
             if i == tries:
                 raise
             log(f"{what}: loi lan {i}/{tries} ({str(e)[:150]}) -> lam lai tu dau")
+            if "No tab at index" in str(e):  # tab lam viec bi dong giua chung -> mo tab moi, khong thu lai tren tab da mat
+                log("Tab lam viec da bi dong -> mo tab moi")
+                open_work_tab(fb)
             time.sleep(5 * i)
 
 
@@ -372,6 +458,20 @@ def button_state(name: str, which: str = "last", bottom: bool = False):
         return {visible: r.width > 0 && r.height > 0,
                 disabled: e.getAttribute("aria-disabled") === "true" || e.disabled === true};
     }""".replace("WHERE", where) % (json.dumps(name), pick))
+
+
+def ready_button(names: tuple[str, ...], timeout_s: float, bottom: bool = False) -> str:
+    """Cho toi khi 1 nut trong `names` (tieng Viet hoac tieng Anh, tuy ngon ngu Facebook cua tai khoan) hien va bam
+    duoc; tra ve ten nut do."""
+    deadline = time.time() + timeout_s
+    while True:
+        for n in names:
+            st = button_state(n, bottom=bottom)
+            if st and st["visible"] and not st["disabled"]:
+                return n
+        if time.time() >= deadline:
+            raise TimeoutError(f"Nut {'/'.join(names)} khong san sang sau {timeout_s:g}s")
+        time.sleep(2)
 
 
 def wait_enabled(name: str, timeout_s: float, which: str = "last") -> None:
@@ -402,7 +502,7 @@ def confirm_done(pattern: str, what: str, timeout_s: float = 180) -> None:
             found, url = False, "/composer"
         if found or "/composer" not in url:
             log(f"Facebook bao: {what} thanh cong")
-            done = 'role=button[name=/^(Xong|Done|Để sau|Later)$/i] >> visible=true'
+            done = 'role=button[name=/^(Xong|Đóng|Done|Để sau|Later|Close|Not now)$/i] >> visible=true'
             if fb.visible(done, 300):
                 try:
                     fb.click(done, timeout=3000)
@@ -440,16 +540,16 @@ def post_photos(asset_id: str, files: list[Path], caption: str, upload_timeout: 
         fill_text(caption)
         wait_upload_done(upload_timeout)
         ensure_caption(caption)
-        wait_enabled("Đăng", upload_timeout)
+        ready_button(POST_BUTTONS, upload_timeout)
     retry_step("dang anh", prepare)
     if no_post:
         save_shot(shot)
         log(f"--no-post: anh form {shot}")
         return
     assert_caption_before_post(caption)
-    wait_enabled("Đăng", 60)  # dien lai chu co the lam nut 'Dang' tam thoi bi khoa
-    log("Click 'Đăng'")
-    fb.click(role_btn("Đăng", "last"))
+    name = ready_button(POST_BUTTONS, 60)  # dien lai chu co the lam nut 'Dang' tam thoi bi khoa
+    log(f"Click '{name}'")
+    fb.click(role_btn(name, "last"))
     confirm_done(POSTED_RE, "dang anh")
 
 
@@ -574,24 +674,26 @@ def publish_video(asset_id: str, video: Path, caption: str, upload_timeout: floa
         # Trinh soan bai thuong: chi co nut 'Dang'. Trinh soan thuoc phim (Facebook chon tuy luc, 2026-11-12 voi video
         # 4:40): Tao -> Chinh sua -> Chia se, moi buoc 1 nut 'Tiep'. Bam 'Tiep' toi khi nut cuoi o thanh nut duoi san
         # sang; KHONG dem so lan bam roi coi nhu xong (lan bam luc trang dang chuyen buoc bi bo qua).
-        clicked, deadline = 0, time.time() + min(upload_timeout, 600)
+        clicked, deadline, fronted = 0, time.time() + min(upload_timeout, 600), 0.0
         while time.time() < deadline:
+            fronted = keep_front(fronted)
             final = next((n for n in FINAL_BUTTONS if (st := button_state(n, bottom=True))
                           and st["visible"] and not st["disabled"]), "")
             if final:
                 break
-            nxt = button_state("Tiếp", bottom=True)
-            if nxt and nxt["visible"] and not nxt["disabled"]:
+            nxt = next((n for n in NEXT_BUTTONS if (st := button_state(n, bottom=True))
+                        and st["visible"] and not st["disabled"]), "")
+            if nxt:
                 if clicked >= MAX_NEXT_CLICKS:
-                    raise RuntimeError(f"Da bam 'Tiếp' {clicked} lan van chua toi nut Dang")
+                    raise RuntimeError(f"Da bam '{nxt}' {clicked} lan van chua toi nut Dang")
                 clicked += 1
-                log(f"Click 'Tiếp' (lan {clicked})")
-                fb.click(role_btn("Tiếp", "last"))
+                log(f"Click '{nxt}' (lan {clicked})")
+                fb.click(role_btn(nxt, "last"))
                 time.sleep(4)  # cho trang chuyen buoc truoc khi xem lai nut
                 continue
             time.sleep(2)
         else:
-            raise TimeoutError("Khong thay nut 'Đăng'/'Tiếp' san sang sau 600s")
+            raise TimeoutError("Khong thay nut 'Đăng'/'Tiếp' (Post/Share/Next) san sang sau 600s")
         return final, clicked > 0
     final, stepped = retry_step("dang video", prepare)
     if no_post:
@@ -749,7 +851,7 @@ def load_pages(a) -> list[dict]:
     cache = Path(a.pages_cache or fanpage_jobs.pages_cache(a.profile))
     cache.parent.mkdir(parents=True, exist_ok=True)
     if a.list_pages or a.refresh_pages or not cache.exists():
-        pages = list_pages()
+        pages = list_pages(mapped_page_ids(a.profile))
         # Trang thay trong bo chon nhung lan nay khong doc duoc asset_id: giu tu lan quet truoc. Trang khong con trong
         # tai khoan thi bo (danh sach HTML + bo chon la day du).
         try:
@@ -774,9 +876,54 @@ def fresh_tab() -> None:
     open_work_tab(fb)
 
 
+# Facebook "dung voi tu cach Trang" (Trang kieu moi): cookie i_user = id profile cua Trang, c_user = tai khoan goc.
+# Khi do Business Suite chi thay Trang ma Trang do thay -> quet thieu Trang (11/2026, Muse3 dang o "5 phut review"
+# nen khong thay "Nha co 6 nang"). Xoa i_user = chuyen ve tai khoan goc, nhu bam "Chuyen sang <ten>" trong menu.
+CLEAR_PAGE_ACTOR_JS = """() => {
+  const m = document.cookie.match(/(?:^|; )i_user=([^;]*)/);
+  if (!m) return "";
+  for (const d of ["", "; domain=.facebook.com", "; domain=" + location.hostname])
+    document.cookie = "i_user=; Max-Age=0; path=/" + d;
+  return m[1] || "?";
+}"""
+
+
+def use_personal_account() -> None:
+    """Phien dang o danh tinh 1 Trang thi chuyen ve tai khoan Facebook goc roi tai lai Business Suite."""
+    try:
+        actor = eval_retry(CLEAR_PAGE_ACTOR_JS)
+    except FoxError as e:
+        log(f"Khong kiem tra duoc danh tinh Facebook: {e}")
+        return
+    if actor:
+        log(f"Facebook dang o danh tinh Trang (i_user={actor}) -> chuyen ve tai khoan goc")
+        fb.navigate(START_URL, wait_until="load")
+        time.sleep(3)
+
+
+CHECKPOINT_RE = re.compile(r"xác nhận bạn là người thật|confirm (?:that )?you'?re (?:a )?human|"
+                           r"tài khoản của bạn đã bị khóa|your account has been locked", re.I)
+
+
+def checkpointed() -> bool:
+    """Facebook bat xac minh (checkpoint "xac nhan ban la nguoi that"): phai lam bang tay tren trinh duyet profile.
+    2026-11-15 Muse5 bi chan the nay -> moi lan dang / thong ke Fanpage deu loi."""
+    try:
+        body = fb.evaluate("() => (document.body && document.body.innerText || '').slice(0, 3000)") or ""
+    except Exception:
+        body = ""
+    return "/checkpoint" in fb.url() or bool(CHECKPOINT_RE.search(str(body)))
+
+
 def logged_in() -> bool:
     fb.navigate(START_URL, wait_until="load")
     time.sleep(3)
+    if "login" in fb.url() or fb.visible("input[name='pass']", 300):
+        return False
+    if checkpointed():
+        log("Facebook dang bat XAC MINH TAI KHOAN (checkpoint) -> mo profile, bam Tiep tuc va xac minh bang tay")
+        return False
+    use_personal_account()
     return not ("login" in fb.url() or fb.visible("input[name='pass']", 300))
 
 
@@ -848,7 +995,7 @@ def run(a) -> int:
             if page_id:  # Bang dang bai: chon Trang theo Page ID, khong theo ten (2 Trang co the trung ten)
                 if page_id not in by_id and not refreshed:
                     log(f"Page ID {page_id} chua co trong danh sach Trang da quet -> quet lai")
-                    pages = list_pages()
+                    pages = list_pages(list(dict.fromkeys(mapped_page_ids(a.profile) + [page_id])))
                     Path(a.pages_cache or fanpage_jobs.pages_cache(a.profile)).write_text(
                         json.dumps(pages, ensure_ascii=False, indent=2), encoding="utf-8")
                     by_id = {str(p["asset_id"]): p for p in pages if p["asset_id"]}

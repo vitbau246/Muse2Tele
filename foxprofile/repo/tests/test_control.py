@@ -182,3 +182,26 @@ def test_upload_only_inside_allowed_dirs(monkeypatch, tmp_path):
         _check_upload_files([str(allowed / ".." / "b.txt")])
     with pytest.raises(ControlError, match="Not a file"):
         _check_upload_files([str(allowed)])
+
+
+def test_upload_ignores_allowed_dir_on_missing_drive(monkeypatch, tmp_path):
+    """An allowed folder whose drive is gone (resolve() raises) must not break the other folders."""
+    from pathlib import Path
+
+    from src.services.browser import control
+
+    allowed = tmp_path / "ok"
+    allowed.mkdir()
+    inside = allowed / "a.txt"
+    inside.write_text("x")
+    gone = str(tmp_path / "gone")
+    real_resolve = Path.resolve
+
+    def resolve(self, strict=False):
+        if str(self) == gone:
+            raise OSError(433, "A device which does not exist was specified")
+        return real_resolve(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+    monkeypatch.setenv(control.UPLOAD_DIRS_ENV, control.os.pathsep.join([gone, str(allowed)]))
+    assert control._check_upload_files([str(inside)]) == [str(inside.resolve())]

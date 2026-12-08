@@ -6,7 +6,8 @@ import flet as ft
 
 from ...core.strings import get_string
 from ...interfaces.protocols import IProxyService
-from ...models.profile import Profile
+from ...models.profile import POST_SITES, Profile
+from ...services.browser.post_bypass import parse_domains
 from ...services.proxy.geo_check import GeoCheckResult, check_geo
 from ...utils.validation import (
     validate_locale,
@@ -22,7 +23,7 @@ from ..theme.styles import ACCENT_STYLE, DLG_FIELD_KWARGS, OUTLINE_STYLE
 def open_profile_dialog(
     page: ft.Page,
     proxy_service: IProxyService,
-    on_save: Callable[[str, str, str, str, str, str, bool, bool, bool], str | None],
+    on_save: Callable[..., str | None],
     profile: Profile | None = None,
 ) -> None:
     is_edit = profile is not None
@@ -108,6 +109,27 @@ def open_profile_dialog(
         value=profile.auto_post_youtube if profile is not None else False,
         active_color=COLORS["sidebar"],
     )
+    chat_cb = ft.Checkbox(
+        label=get_string("video_delivery_chat"),
+        value=profile is not None and profile.video_delivery == "chat",
+        active_color=COLORS["sidebar"],
+    )
+    direct = list(profile.post_direct) if profile is not None else list(POST_SITES)
+    direct_cbs = {
+        site: ft.Checkbox(
+            label=get_string(f"post_direct_{site}"),
+            value=site in direct,
+            active_color=COLORS["sidebar"],
+        )
+        for site in POST_SITES
+    }
+    bypass_field = ft.TextField(
+        value=profile.proxy_bypass if profile is not None else "",
+        hint_text="example.com, cdn.example.net",
+        text_style=_DATA,
+        **DLG_FIELD_KWARGS,
+    )
+    bypass_error = ft.Text("", size=12, color=COLORS["error"], visible=False)
     geo_error = ft.Text("", size=12, color=COLORS["error"], visible=False)
     # The Check IP report is the only part that can grow; it scrolls on its own
     # so the dialog keeps its height on short windows.
@@ -146,7 +168,7 @@ def open_profile_dialog(
         engine = engine_dropdown.value or "camoufox"
         timezone = (timezone_field.value or "").strip()
         locale = (locale_field.value or "").strip()
-        name_error.visible = proxy_error.visible = geo_error.visible = False
+        name_error.visible = proxy_error.visible = geo_error.visible = bypass_error.visible = False
 
         valid_name, name_err = validate_profile_name(name)
         if not valid_name:
@@ -170,6 +192,15 @@ def open_profile_dialog(
                 page.update()
                 return
 
+        bypass_domains, bypass_bad = parse_domains(bypass_field.value)
+        if bypass_bad:
+            bypass_error.value = get_string(
+                "proxy_bypass_invalid", items=", ".join(bypass_bad)[:120]
+            )
+            bypass_error.visible = True
+            page.update()
+            return
+
         error = on_save(
             name,
             proxy,
@@ -180,6 +211,9 @@ def open_profile_dialog(
             bool(fanpage_cb.value),
             bool(tiktok_cb.value),
             bool(youtube_cb.value),
+            "chat" if chat_cb.value else "link",
+            [site for site, cb in direct_cbs.items() if cb.value],
+            ", ".join(bypass_domains),
         )
         if error:
             name_error.value = error
@@ -266,7 +300,9 @@ def open_profile_dialog(
             ft.Text(get_string("geo_follow_hint"), size=12, color=COLORS["text_dim"]),
             geo_error,
             geo_result,
-            _auto_post_section(fanpage_cb, tiktok_cb, youtube_cb),
+            _auto_post_section(fanpage_cb, tiktok_cb, youtube_cb, chat_cb, direct_cbs),
+            _field(get_string("proxy_bypass"), bypass_field, get_string("proxy_bypass_hint")),
+            bypass_error,
         ],
     )
     dlg.actions = [
@@ -325,9 +361,13 @@ _WARN_TINT = COLORS["warn_tint"]
 
 
 def _auto_post_section(
-    fanpage_cb: ft.Checkbox, tiktok_cb: ft.Checkbox, youtube_cb: ft.Checkbox
+    fanpage_cb: ft.Checkbox,
+    tiktok_cb: ft.Checkbox,
+    youtube_cb: ft.Checkbox,
+    chat_cb: ft.Checkbox,
+    direct_cbs: dict[str, ft.Checkbox],
 ) -> ft.Container:
-    """Three ticks for Muse2Tele's social_post, set apart from the browser identity above."""
+    """Ticks for Muse2Tele's social_post, set apart from the browser identity above."""
     return ft.Container(
         margin=ft.Margin.only(top=14),
         padding=ft.Padding.only(left=12, right=12, top=10, bottom=8),
@@ -348,6 +388,16 @@ def _auto_post_section(
                 tiktok_cb,
                 youtube_cb,
                 ft.Text(get_string("auto_post_hint"), size=12, color=COLORS["text_dim"]),
+                chat_cb,
+                ft.Text(get_string("video_delivery_hint"), size=12, color=COLORS["text_dim"]),
+                ft.Text(
+                    get_string("post_direct"),
+                    size=12.5,
+                    font_family=FONT_SEMIBOLD,
+                    color=COLORS["text_sub"],
+                ),
+                ft.Row(wrap=True, spacing=4, run_spacing=0, controls=list(direct_cbs.values())),
+                ft.Text(get_string("post_direct_hint"), size=12, color=COLORS["text_dim"]),
             ],
         ),
     )

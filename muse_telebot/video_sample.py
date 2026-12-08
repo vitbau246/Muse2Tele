@@ -386,6 +386,39 @@ def probe(video):
     return info
 
 
+# Khung trong den / trang (quy chuan video cua chu: "khong bao gio de frame trong"). blackdetect tren video thu nho;
+# trang = blackdetect tren anh am ban (negate). Chi tinh doan dai tu BLANK_MIN_SECONDS (chop mat khi chuyen canh nhanh
+# khong tinh); nguong diem anh thap de canh dem toi khong bi coi la den.
+BLANK_MIN_SECONDS = 0.4
+BLANK_PIX_TH = 0.06
+BLANK_PIC_TH = 0.98
+_BLACK_RE = re.compile(r"black_start:\s*(-?\d+(?:\.\d+)?)\s+black_end:\s*(-?\d+(?:\.\d+)?)")
+
+
+def blank_spans(video):
+    """[(giay bat dau, giay ket thuc, "đen" | "trắng")] cac doan khung trong; [] neu khong co / khong co ffmpeg."""
+    ffmpeg = ffmpeg_exe()
+    if not ffmpeg or not video or not Path(video).is_file():
+        return []
+    detect = f"blackdetect=d={BLANK_MIN_SECONDS}:pix_th={BLANK_PIX_TH}:pic_th={BLANK_PIC_TH}"
+    out = []
+    for kind, chain in (("đen", f"scale=240:-2,{detect}"), ("trắng", f"scale=240:-2,negate,{detect}")):
+        try:
+            log = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(video), "-an", "-vf", chain,
+                                  "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", timeout=300).stderr
+        except Exception:
+            continue
+        out += [(max(0.0, float(a)), float(b), kind) for a, b in _BLACK_RE.findall(log)]
+    return sorted(out)
+
+
+def blank_text(spans):
+    """'khung trống đen 0.0–0.6s, trắng 12.1–12.9s'."""
+    return "khung trống " + ", ".join(f"{k} {a:.1f}–{b:.1f}s" for a, b, k in spans[:6]) + (
+        f" (+{len(spans) - 6} đoạn)" if len(spans) > 6 else "")
+
+
 def has_sound(info):
     return bool(info.get("audio")) and (info.get("mean_db") is None or info["mean_db"] > SILENT_DB)
 
@@ -438,9 +471,14 @@ def check(video, target=None, segment=False, old_hashes=()):
     elif want and dur and not (want * DURATION_MIN_RATIO <= dur <= want * DURATION_MAX_RATIO):
         hard.append(f"dài {dur:.0f} giây, mẫu {want:.0f} giây (cho phép {want * DURATION_MIN_RATIO:.0f}–"
                     f"{want * DURATION_MAX_RATIO:.0f} giây)")
+    blanks = blank_spans(video) if info["width"] else []
+    if blanks and target.get("frames", True):  # frames=False: long tieng / phu de giu nguyen hinh goc, chi ghi so do
+        hard.append(f"có {blank_text(blanks)} — video không được có khung trống đen / trắng (đầu, cuối, chỗ chuyển "
+                    f"cảnh), sửa các đoạn đó")
     line = (f"{dur:.1f} giây, {info['width']}x{info['height']} ({shape(info) or '?'}), {info['fps']:g} fps, "
             + ("có tiếng" if sound else "KHÔNG có tiếng")
-            + (f" (âm lượng TB {info['mean_db']:.0f} dB)" if info.get("mean_db") is not None else ""))
+            + (f" (âm lượng TB {info['mean_db']:.0f} dB)" if info.get("mean_db") is not None else "")
+            + (f", {blank_text(blanks)}" if blanks else ", không khung trống"))
     return hard, line, digest
 
 
@@ -457,7 +495,7 @@ def last_frame(video, out):
     return str(out) if Path(out).is_file() and Path(out).stat().st_size else None
 
 
-def concat(videos, out):
+def concat(videos, out, crf=23, preset="veryfast"):
     """Noi cac doan video (co the khac do phan giai / fps / co-khong tieng) thanh 1 file mp4, khung theo doan dau.
     Tra ve (duong dan | None, loi)."""
     ffmpeg = ffmpeg_exe()
@@ -479,7 +517,7 @@ def concat(videos, out):
             chains.append(f"anullsrc=r=44100:cl=stereo,atrim=0:{info['duration'] or 0.1:.3f}[a{k}]")
     chains.append("".join(f"[v{k}][a{k}]" for k in range(len(videos))) + f"concat=n={len(videos)}:v=1:a=1[v][a]")
     cmd += ["-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset",
-            "veryfast", "-crf", "23", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
+            preset, "-crf", str(crf), "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)]
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
     except Exception as e:
@@ -487,3 +525,26 @@ def concat(videos, out):
     if r.returncode or not Path(out).is_file():
         return None, (r.stderr or "ffmpeg lỗi").strip()[-300:]
     return str(out), ""
+
+
+def loudness(video):
+    """Do do to tong (LUFS tich phan) + dinh that (dBTP) bang ffmpeg ebur128 -> {"lufs", "peak"}; loi / khong tieng -> {}."""
+    ffmpeg = ffmpeg_exe()
+    if not ffmpeg:
+        return {}
+    cmd = [ffmpeg, "-hide_banner", "-nostats", "-i", str(video), "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+    except Exception:
+        return {}
+    tail = (r.stderr or "").rsplit("Summary:", 1)
+    if len(tail) < 2:
+        return {}
+    lufs = re.search(r"\bI:\s*(-?[\d.]+|-inf)\s*LUFS", tail[1])
+    peak = re.search(r"\bPeak:\s*(-?[\d.]+|-inf)\s*dBFS", tail[1])
+    if not lufs or lufs.group(1) == "-inf":
+        return {}
+    out = {"lufs": float(lufs.group(1))}
+    if peak and peak.group(1) != "-inf":
+        out["peak"] = float(peak.group(1))
+    return out

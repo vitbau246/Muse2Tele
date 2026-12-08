@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
+
+PostSite = Literal["fanpage", "tiktok", "youtube"]
 
 
 class ProfileCreate(BaseModel):
@@ -19,6 +23,27 @@ class ProfileCreate(BaseModel):
     auto_post_fanpage: bool = Field(False, description="Auto-post to the Facebook page(s) logged in here")
     auto_post_tiktok: bool = Field(False, description="Auto-post to the TikTok account logged in here")
     auto_post_youtube: bool = Field(False, description="Auto-post to the YouTube channel logged in here")
+    video_delivery: Literal["link", "chat"] = Field(
+        "link",
+        description='How the Muse sends videos while auto-post is on: "link" (Drive or temporary '
+        'link, with Post / Reject buttons) or "chat" (attached in the chat)',
+    )
+    auto_post_proxy: bool = Field(
+        False,
+        description="Posting sites (Facebook, TikTok, YouTube / Google) also go through the profile's proxy. "
+        "False (default): they use the computer's own IP while every other site keeps the proxy. "
+        "Applies from the next browser start. Ignored when post_direct is given",
+    )
+    post_direct: list[PostSite] | None = Field(
+        None,
+        description='Posting sites that skip the proxy: any of "fanpage", "tiktok", "youtube" (YouTube covers the '
+        "whole Google session). Default: all three. Applies from the next browser start",
+    )
+    proxy_bypass: str = Field(
+        "",
+        description="Extra domains that skip the proxy and use the computer's own IP, comma separated "
+        '(e.g. "example.com, cdn.example.net"; subdomains included). Applies from the next browser start',
+    )
 
 
 class ProfileUpdate(BaseModel):
@@ -33,6 +58,10 @@ class ProfileUpdate(BaseModel):
     auto_post_fanpage: bool | None = None
     auto_post_tiktok: bool | None = None
     auto_post_youtube: bool | None = None
+    video_delivery: Literal["link", "chat"] | None = None
+    auto_post_proxy: bool | None = None
+    post_direct: list[PostSite] | None = None
+    proxy_bypass: str | None = None
 
 
 class ProfileResponse(BaseModel):
@@ -45,6 +74,10 @@ class ProfileResponse(BaseModel):
     auto_post_fanpage: bool = False
     auto_post_tiktok: bool = False
     auto_post_youtube: bool = False
+    video_delivery: str = "link"
+    auto_post_proxy: bool = False
+    post_direct: list[str] = Field(default_factory=list, description="Posting sites that skip the proxy")
+    proxy_bypass: str = ""
     data_dir: str
     is_running: bool
 

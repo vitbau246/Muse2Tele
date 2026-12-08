@@ -8,14 +8,15 @@ import time
 
 from ...core.config import DATA_DIR, PROFILES_FILE
 from ...core.logging import get_logger
-from ...models.profile import ENGINES, Profile
-from ..browser import fingerprint
+from ...models.profile import ENGINES, POST_SITES, Profile, post_sites
 from ...utils.validation import (
     valid_or_none,
     validate_locale,
     validate_profile_name,
     validate_timezone,
 )
+from ..browser import fingerprint
+from ..browser.post_bypass import parse_domains
 from .transfer import export_to_zip, import_from_zip, read_profile_meta
 
 logger = get_logger("profile.manager")
@@ -114,6 +115,15 @@ class ProfileManager:
                             "auto_post_fanpage": p_data.get("auto_post_fanpage") is True,
                             "auto_post_tiktok": p_data.get("auto_post_tiktok") is True,
                             "auto_post_youtube": p_data.get("auto_post_youtube") is True,
+                            "video_delivery": "chat"
+                            if p_data.get("video_delivery") == "chat"
+                            else "link",
+                            "post_direct": post_sites(p_data["post_direct"])
+                            if isinstance(p_data.get("post_direct"), list)
+                            else [] if p_data.get("auto_post_proxy") is True else list(POST_SITES),
+                            "proxy_bypass": ", ".join(
+                                parse_domains(str(p_data.get("proxy_bypass") or ""))[0]
+                            ),
                         }
                         self.profiles[name] = Profile(**clean_data)
                 logger.info("Loaded %d profiles", len(self.profiles))
@@ -241,8 +251,21 @@ class ProfileManager:
         fanpage: bool | None = None,
         tiktok: bool | None = None,
         youtube: bool | None = None,
+        video_delivery: str | None = None,
+        post_proxy: bool | None = None,
+        proxy_bypass: str | None = None,
+        post_direct: list[str] | None = None,
     ) -> bool:
-        """Turn automatic posting to a Facebook page / TikTok / YouTube on or off; None keeps the value."""
+        """Turn automatic posting to a Facebook page / TikTok / YouTube on or off; None keeps the value.
+
+        video_delivery: "link" (Muse sends videos as a Drive / temporary link with Post / Reject
+        buttons) or "chat" (attached in the chat); None keeps the value.
+        post_proxy: True = posting sites also go through the profile's proxy, False = they use the
+        computer's own IP (takes effect when the browser next starts); None keeps the value.
+        post_direct: the posting sites ("fanpage", "tiktok", "youtube") that skip the proxy; wins over
+        post_proxy; None keeps the value.
+        proxy_bypass: extra domains that skip the proxy, comma separated; invalid items are dropped
+        (callers validate with post_bypass.parse_domains first); None keeps the value."""
         with self._lock:
             profile = self.profiles.get(name)
             if profile is None:
@@ -253,6 +276,14 @@ class ProfileManager:
                 profile.auto_post_tiktok = bool(tiktok)
             if youtube is not None:
                 profile.auto_post_youtube = bool(youtube)
+            if video_delivery is not None:
+                profile.video_delivery = "chat" if video_delivery == "chat" else "link"
+            if post_direct is not None:
+                profile.post_direct = post_sites(post_direct)
+            elif post_proxy is not None:
+                profile.post_direct = [] if post_proxy else list(POST_SITES)
+            if proxy_bypass is not None:
+                profile.proxy_bypass = ", ".join(parse_domains(proxy_bypass)[0])
             self.save_profiles()
             return True
 
@@ -320,6 +351,9 @@ class ProfileManager:
                     auto_post_fanpage=src.auto_post_fanpage,
                     auto_post_tiktok=src.auto_post_tiktok,
                     auto_post_youtube=src.auto_post_youtube,
+                    video_delivery=src.video_delivery,
+                    post_direct=list(src.post_direct),
+                    proxy_bypass=src.proxy_bypass,
                 )
                 self.save_profiles()
         except OSError as e:  # FileExistsError included

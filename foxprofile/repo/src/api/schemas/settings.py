@@ -59,9 +59,13 @@ class MuseTeamResponse(BaseModel):
     skill: str = Field(default="", description="Skill pack the team was set up from")
     features: list[str] = Field(default_factory=list, description='Bot workflows the team uses ("video")')
     mode: str = Field(
-        description='"solo": each Muse works alone; "chief": one Muse leads the others'
+        description='"solo": each Muse works alone; "chief": one Muse leads the others; "pm": one PM Muse '
+        "hands out tasks, one task per member at a time, the whole team runs the same skill .zip"
     )
-    chief: str = Field(description="Profile of the chief Muse (answers in the General topic)")
+    chief: str = Field(description="Profile of the chief / PM Muse (answers in the General topic)")
+    skill_zip: dict = Field(
+        default_factory=dict, description='"pm" mode: the skill .zip every Muse installs ({"name", "sha", "size"})'
+    )
     approval: str = Field(
         description='"manual": owner approves each task in Telegram; "auto": sent at once'
     )
@@ -114,8 +118,13 @@ class MuseTeamUpdate(BaseModel):
     features: list[str] | None = Field(
         default=None, description='Bot workflows ("video"); null = keep, or those of the new skill pack'
     )
-    mode: str = Field(description='"solo" or "chief"')
-    chief: str | None = Field(default=None, description="Profile name; required in chief mode")
+    mode: str = Field(description='"solo", "chief" or "pm"')
+    chief: str | None = Field(default=None, description="Profile name; required in chief and pm mode")
+    skill_zip: dict | None = Field(
+        default=None,
+        description='"pm" mode: {"sha"} returned by POST /settings/muse-team/skill-zip ({} = none); null = keep. '
+        "Switching to pm or to another .zip wipes the PM and the whole team once, then each installs it.",
+    )
     approval: str = Field(default="manual", description='"manual" or "auto"')
     roles: dict[str, str] = Field(default_factory=dict)
     task_lang: str | None = Field(default=None, description="Language code from langs; empty string = no rule; null = keep")
@@ -184,6 +193,9 @@ class PostMapEntry(BaseModel):
     fanpages: list[PostMapPage] = Field(default_factory=list, description="Pages this profile posts to")
     tiktok: str = Field(default="", description="TikTok username this profile posts with (no @)")
     youtube: str = Field(default="", description="YouTube channel handle this profile posts to (no @)")
+    youtube_more: list[str] = Field(
+        default_factory=list, description="Further YouTube channels of the same Google account (handles, no @)"
+    )
     max_per_day: int = Field(
         default=0, description="Posts per Page / TikTok account / YouTube channel a day; 0 = no limit"
     )
@@ -196,6 +208,14 @@ class PostMapRow(BaseModel):
     auto_post_fanpage: bool
     auto_post_tiktok: bool
     auto_post_youtube: bool = False
+    auto_post_proxy: bool = Field(
+        default=False, description="Every posting site goes through the profile's proxy (post_direct is empty)"
+    )
+    has_proxy: bool = Field(default=False, description="The profile has a proxy (post_direct only matters then)")
+    post_direct: list[str] = Field(
+        default_factory=list,
+        description='Posting sites that skip the proxy in this browser: "fanpage", "tiktok", "youtube"',
+    )
     known_pages: list[PostMapPage] = Field(
         default_factory=list, description="Pages fanpage_post.py last found for this profile"
     )
@@ -205,6 +225,29 @@ class PostMapRow(BaseModel):
     )
     check: dict | None = Field(
         default=None, description="Last account check (check_accounts.py): running, at, fanpage, tiktok"
+    )
+    wipe: dict | None = Field(
+        default=None, description="Last delete-posts run (wipe_posts.py): running, at, platforms, results"
+    )
+
+
+class PostMapRebrand(BaseModel):
+    platform: str = Field(description='"fanpage", "tiktok" or "youtube"')
+    key: str = Field(description="Page ID, TikTok username or YouTube handle (a link works too)")
+    note: str = Field(default="", description="Direction for the new identity, passed to the Muse")
+    keep_name: bool = Field(default=False, description="Keep the name / handle; only pictures and texts change")
+    topic: str = Field(
+        default="", description="Topic of the new identity; empty = the most general identity (no single topic)"
+    )
+    holder: str = Field(
+        default="", description="Profile whose account manages the channel, for a channel not in the table yet"
+    )
+
+
+class PostMapWipe(BaseModel):
+    platforms: list[str] = Field(description='Any of "fanpage", "youtube", "tiktok"')
+    keep_today: bool = Field(
+        default=False, description="Facebook: keep posts made today (e.g. the new profile picture / cover)"
     )
 
 
@@ -216,6 +259,74 @@ class PostMapResponse(BaseModel):
     )
     rows: list[PostMapRow] = Field(default_factory=list, description="Every profile, for the table")
     langs: dict[str, str] = Field(default_factory=dict, description="Language code -> name")
+    routes: dict[str, dict[str, list[str]]] = Field(
+        default_factory=dict,
+        description='Source profile -> {"fanpage": [Page IDs], "tiktok": [handles], "youtube": [handles]}: where '
+        "videos queued for it go. A platform left out = the channels the source holds itself",
+    )
+    destinations: dict[str, dict[str, list[dict]]] = Field(
+        default_factory=dict,
+        description='Resolved routes: source -> platform -> [{"key", "holder"}] (holder = profile whose browser posts)',
+    )
+    rebrands: dict[str, dict] = Field(
+        default_factory=dict,
+        description='Channel rebrands, "<platform>:<key>" -> {holder, status, message, at, ...}',
+    )
+    channel_topics: dict[str, list[str]] = Field(
+        default_factory=dict,
+        description='Topics / tags of each channel, "<platform>:<key>" -> [topic keys]: videos of a topic go to every '
+        "channel tagged with it",
+    )
+    topic_labels: dict[str, str] = Field(default_factory=dict, description="Topic key -> label as the Muse wrote it")
+    topics_off: dict[str, list[str]] = Field(
+        default_factory=dict, description="Source profile -> topic keys its videos are not posted for"
+    )
+    auto_rules: list[dict] = Field(
+        default_factory=list,
+        description='Auto-approve rules by topic / tag: [{"id", "profile", "label", "match", "exclude", "min", "on"}]',
+    )
+    stats: dict[str, dict] = Field(
+        default_factory=dict,
+        description='Latest measure of each channel, "<platform>:<key lower>" -> {at, followers, followers_delta, '
+        "posts, views, views_delta, best, views_28d, watch_hours_28d, error} (social_post/stats.py)",
+    )
+    inventory: dict[str, list[dict]] = Field(
+        default_factory=dict,
+        description='Every channel a route may pick: platform -> [{"key", "name", "holder", "held"}] (held = in the '
+        "map already; otherwise the holder's account manages it)",
+    )
+
+
+class PostMapTable(BaseModel):
+    settings: dict[str, dict] = Field(
+        default_factory=dict,
+        description='Profile -> {"max_per_day": 0-100, "hours": "11-13, 19-23", "caption_lang": code} for the '
+        "channels that profile holds",
+    )
+    routes: dict[str, dict] = Field(
+        default_factory=dict,
+        description='Source profile -> {"fanpage": [...], "tiktok": [...], "youtube": [...]}, each item a channel key '
+        'or {"key", "holder"}: any channel the account of any profile manages. The profile whose browser posts there holds '
+        "it automatically",
+    )
+    tags_removed: list[list[str]] = Field(
+        default_factory=list, description="[[platform, key, topic]]: take a topic off one channel"
+    )
+    tags_added: list[list[str]] = Field(
+        default_factory=list,
+        description="[[platform, key, label, holder]]: put a topic on a channel (holder: profile whose account "
+        "manages it, for a channel not in the table yet)",
+    )
+    off_removed: list[list[str]] = Field(
+        default_factory=list, description='[[source, topic key]]: forget a "not posted" topic (the bot asks again)'
+    )
+    auto_rules: list[dict] | None = Field(
+        default=None,
+        description='Every auto-approve rule, [{"id", "profile" (name or "*"), "label", "match": [patterns], '
+        '"exclude": [patterns], "min": 0-10, "on"}]: a video whose topic / #tag matches and whose bot score reaches '
+        '"min" is approved without a card. Patterns: a topic, "long-tam*" (wider), "*" (every video), "#tag". '
+        "Omit to keep the saved rules",
+    )
 
 
 class PostMapUpdate(BaseModel):
@@ -223,4 +334,9 @@ class PostMapUpdate(BaseModel):
         description='Profile -> {"fanpages": [IDs] or "id1, id2", "tiktok": "handle or profile link", '
         '"youtube": "channel handle or link", "max_per_day": 0-100, "hours": "11-13, 19-23", '
         '"caption_lang": code}; profiles left out are removed'
+    )
+    routes: dict[str, dict] | None = Field(
+        default=None,
+        description='Source profile -> {"fanpage": [...], "tiktok": [...], "youtube": [...]}: channels of any '
+        "profile; a platform left out = the source's own channels. Omit to keep the saved routes",
     )
